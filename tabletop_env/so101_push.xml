@@ -67,10 +67,8 @@
       <freejoint/>
       <geom name="cube_geom" class="cube" material="red_wood"/>
     </body>
-    <!-- Target pad: 9 cm square, the same footprint as the tabletop scene's box interior. -->
-    <body name="box" pos="0.22 0.125 0">
-      <geom class="decor" size="0.045 0.045 0.0005" pos="0 0 0.0005" material="target"/>
-    </body>
+    <!-- Target body retained for env.py compatibility; visual pad removed so the path is drawn instead. -->
+    <body name="box" pos="0.22 0.125 0"/>
 
     <camera name="front" pos="0.5 0 0.2" xyaxes="0 1 0 -0.493 0 0.87" fovy="60"/>
     <camera name="top" pos="0.2 0 0.48" xyaxes="0 -1 0 1 0 0" fovy="60"/>

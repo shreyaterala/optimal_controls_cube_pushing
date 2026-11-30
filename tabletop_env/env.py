@@ -66,15 +66,34 @@ LEROBOT_SIM = {
 }
 # Cube bodies the task tracks; each scene defines a subset (the tabletop four, the push scene one).
 CUBE_BODIES = ("red_cube", "green_cube", "blue_cube", "yellow_cube", "cube")
-# The geom whose mass, friction and material a cube variant sets.
+# The geom and body whose size, mass, friction and material a cube variant sets.
 CUBE_GEOM = "cube_geom"
-# Physical cube variants for a 3 cm cube: mass in kg, friction as (sliding, torsional, rolling), and a
-# material the scene defines. The cube geom's priority makes its friction set the table contact.
-CUBE_VARIANTS: dict[str, dict[str, Any]] = {
+CUBE_BODY = "cube"
+# Base cube side length (3 cm) and sized variants, all smaller than the SO-101 jaw inner length (~4.84 cm).
+DEFAULT_CUBE_SIZE = 0.03
+CUBE_SIZES: dict[str, float] = {
+    "small": 0.02,
+    "": 0.03,
+    "large": 0.04,
+}
+_BASE_CUBE_MATERIALS: dict[str, dict[str, Any]] = {
     "wood": {"mass": 0.016, "friction": (0.6, 0.01, 0.001), "material": "red_wood"},
     "steel": {"mass": 0.21, "friction": (0.4, 0.005, 0.0001), "material": "steel"},
     "rubber": {"mass": 0.03, "friction": (1.2, 0.03, 0.003), "material": "rubber"},
     "ice": {"mass": 0.025, "friction": (0.05, 0.001, 0.0001), "material": "ice"},
+}
+# Physical cube variants across materials and sizes: side length in m, volume-scaled mass in kg,
+# friction as (sliding, torsional, rolling), and a material the scene defines.
+# The cube geom's priority makes its friction set the table contact.
+CUBE_VARIANTS: dict[str, dict[str, Any]] = {
+    f"{mat}_{suffix}" if suffix else mat: {
+        "size": size,
+        "mass": round(props["mass"] * (size / DEFAULT_CUBE_SIZE) ** 3, 6),
+        "friction": props["friction"],
+        "material": props["material"],
+    }
+    for mat, props in _BASE_CUBE_MATERIALS.items()
+    for suffix, size in CUBE_SIZES.items()
 }
 BOX_BODY = "box"
 # A cube is in the box when its center is within the box's inner footprint (in the box frame) and
@@ -104,12 +123,26 @@ def build_model(scene: Path, root: Path, cube: Mapping[str, Any] | None = None) 
     """
     spec = mujoco.MjSpec.from_file(str(scene))
     if cube is not None:
-        unknown = set(cube) - {"mass", "friction", "material"}
+        unknown = set(cube) - {"size", "mass", "friction", "material"}
         if unknown:
-            raise ValueError(f"Unknown cube keys {sorted(unknown)}; expected mass, friction, material")
+            raise ValueError(f"Unknown cube keys {sorted(unknown)}; expected size, mass, friction, material")
         geom = spec.geom(CUBE_GEOM)
         if geom is None:
             raise ValueError(f"cube is set, but scene {scene.name} has no {CUBE_GEOM!r} geom")
+        if "size" in cube:
+            raw_size = cube["size"]
+            if np.ndim(raw_size) == 0:
+                half_size = [float(raw_size) / 2.0] * 3
+            else:
+                half_size = [float(value) / 2.0 for value in raw_size]
+                if len(half_size) != 3:
+                    raise ValueError(f"cube size must be a scalar or 3-element sequence, got {raw_size!r}")
+            if any(h <= 0 for h in half_size):
+                raise ValueError(f"cube size must be positive, got {raw_size!r}")
+            geom.size = half_size
+            cube_body = spec.body(CUBE_BODY)
+            if cube_body is not None:
+                cube_body.pos[2] = half_size[2]
         if "mass" in cube:
             geom.mass = float(cube["mass"])
         if "friction" in cube:
@@ -210,6 +243,7 @@ class _World:
             for body in range(1, self.model.nbody)
             if self._free_qadr(body) is not None and body not in randomized
         ]
+        self.path_points: np.ndarray | None = None
 
     def _id(self, kind: mujoco.mjtObj, name: str, section: str) -> int:
         index = mujoco.mj_name2id(self.model, kind, name)
@@ -253,6 +287,7 @@ class _World:
 
     def reset(self, rng: np.random.Generator, initial_joints: np.ndarray) -> None:
         """Restore the XML state, then apply seeded joint, body and camera offsets."""
+        self.path_points = None
         model, data = self.model, self.data
         model.body_pos[:], model.body_quat[:], model.cam_pos[:] = (
             self.body_pos0,
@@ -310,8 +345,46 @@ class _World:
         inside = np.all(np.abs(local[:, :2]) < BOX_INNER_HALF, axis=1) & (local[:, 2] < IN_BOX_MAX_HEIGHT)
         return int(inside.sum())
 
+    def set_path(self, points: np.ndarray | None) -> None:
+        """Set 2D (N, 2) tabletop waypoints to overlay in rendered frames, or None to clear."""
+        if points is None:
+            self.path_points = None
+        else:
+            pts = np.asarray(points, dtype=np.float64)
+            if pts.ndim != 2 or pts.shape[1] < 2:
+                raise ValueError(f"path points must have shape (N, >=2), got {pts.shape}")
+            self.path_points = pts[:, :2].copy()
+
+    def _render_path(self) -> None:
+        if self.path_points is None or len(self.path_points) < 2:
+            return
+        scn = self.renderer.scene
+        rgba = np.array([0.15, 0.80, 0.35, 0.9], dtype=np.float32)
+        rot = np.eye(3, dtype=np.float64).flatten()
+        for idx in range(len(self.path_points) - 1):
+            if scn.ngeom >= scn.maxgeom:
+                return
+            p0 = np.array([self.path_points[idx, 0], self.path_points[idx, 1], 0.002], dtype=np.float64)
+            p1 = np.array([self.path_points[idx + 1, 0], self.path_points[idx + 1, 1], 0.002], dtype=np.float64)
+            geom = scn.geoms[scn.ngeom]
+            mujoco.mjv_initGeom(geom, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), rot, rgba)
+            mujoco.mjv_connector(geom, mujoco.mjtGeom.mjGEOM_CAPSULE, 0.002, p0, p1)
+            scn.ngeom += 1
+        if scn.ngeom < scn.maxgeom:
+            goal = self.path_points[-1]
+            mujoco.mjv_initGeom(
+                scn.geoms[scn.ngeom],
+                mujoco.mjtGeom.mjGEOM_CYLINDER,
+                np.array([0.012, 0.001, 0.0], dtype=np.float64),
+                np.array([goal[0], goal[1], 0.001], dtype=np.float64),
+                rot,
+                rgba,
+            )
+            scn.ngeom += 1
+
     def render(self, camera: str) -> np.ndarray:
         self.renderer.update_scene(self.data, camera=camera)
+        self._render_path()
         return self.renderer.render().copy()
 
 
@@ -352,7 +425,13 @@ class SO101Env(gym.Env):
         self.randomize = dict(randomize or {})
         # MJCF camera name -> vertical field of view in degrees, e.g. to widen the arm's wrist_cam.
         self.camera_fovy = dict(camera_fovy or {})
-        # A CUBE_VARIANTS name or a {mass, friction, material} mapping; None keeps the scene's cube.
+        # A CUBE_VARIANTS name, "random", or a {size, mass, friction, material} mapping;
+        # None randomly selects a variant for the push scene and keeps the tabletop scene's cubes.
+        if cube == "random" or (
+            cube is None and self.scene is not None and self.scene.name == PUSH_SCENE_FILE
+        ):
+            cube = str(np.random.default_rng().choice(list(CUBE_VARIANTS)))
+        self.cube_name = cube if isinstance(cube, str) else None
         if isinstance(cube, str):
             if cube not in CUBE_VARIANTS:
                 raise ValueError(f"Unknown cube variant {cube!r}; expected one of {sorted(CUBE_VARIANTS)}")

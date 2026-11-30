@@ -30,20 +30,22 @@ from high_level.loss import cross_track_error
 from high_level.mpc_base import BASE_policy
 from high_level.trajectory_library import TrajectoryGenerator
 from tabletop_env.env import CUBE_VARIANTS, JOINTS, make_push_env
-from testing import _move_to_home
+from archive.testing import _move_to_home
 
 ARM_JOINTS = JOINTS[:-1]                         # the five arm joints; the last one is the gripper jaw
 
 _SCENES = {}
 
 
-def init_scene(cube="steel", seed=None, rebuild=False):
+def init_scene(cube=None, seed=None, rebuild=False):
     """Reset the push scene and return (robot_env, world, model, data).
 
-    cube: one of CUBE_VARIANTS ("wood", "steel", "rubber", "ice").
+    cube: one of CUBE_VARIANTS (or None to randomly select one).
     seed: fixes the randomized cube placement and joint noise.
     rebuild: close and recreate the env (needed after editing env.py or the XML).
     """
+    if cube is None:
+        cube = str(np.random.default_rng().choice(sorted(CUBE_VARIANTS)))
     if rebuild and cube in _SCENES:
         _SCENES.pop(cube).close()
     if cube not in _SCENES:
@@ -161,7 +163,7 @@ def approach_cube(world, controller, sensor, generator, direction, frames=None, 
 
 
 def main(
-    cube="steel",
+    cube=None,
     seed=0,
     mass=None,                # the MPC's estimate of the cube mass [kg]; None: the true value
     friction=None,            # the MPC's estimate of the sliding friction; None: the true value
@@ -180,6 +182,9 @@ def main(
     record=True,
 ):
     """Push the cube along a random reference with the MPC; return (rollout dict, frames)."""
+    if cube is None:
+        cube = str(np.random.default_rng().choice(sorted(CUBE_VARIANTS)))
+    print(f"Selected cube variant: {cube}")
     robot_env, world, model, data = init_scene(cube, seed=seed)
     control_dt = model.opt.timestep * world.substeps
     mass = CUBE_VARIANTS[cube]["mass"] if mass is None else mass
@@ -194,6 +199,7 @@ def main(
                                     num_trials=25, tol=1e-3, dt=control_dt, standoff=standoff,
                                     push_height=push_height)
     trajectory = random_trajectory(generator, data, np.random.default_rng(seed))
+    world.set_path(trajectory.pos)
 
     controller = ResolvedRateController(
         model,
@@ -291,6 +297,7 @@ def main(
     rollout["trajectory_vel"] = trajectory.vel
     rollout["cube_pos0"] = cube_pos0
     rollout["control_dt"] = control_dt
+    rollout["cube"] = cube
     rollout["mass_true"] = CUBE_VARIANTS[cube]["mass"]
     rollout["friction_true"] = CUBE_VARIANTS[cube]["friction"][0]
     rollout["cross_track_error"] = cross_track_error(rollout["cube_pos"][:, :2], trajectory.pos)
@@ -312,7 +319,7 @@ def summarize(rollout):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--cube", default="steel", choices=sorted(CUBE_VARIANTS))
+    parser.add_argument("--cube", default=None, choices=sorted(CUBE_VARIANTS))
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--mass", type=float, default=None, help="MPC mass estimate [kg] (default: true value)")
     parser.add_argument("--friction", type=float, default=None, help="MPC friction estimate (default: true value)")
@@ -330,7 +337,7 @@ if __name__ == "__main__":
         close_scenes()
     print(summarize(rollout))
     args.out.mkdir(parents=True, exist_ok=True)
-    stem = f"mpc_{args.cube}_seed{args.seed}"
+    stem = f"mpc_{rollout['cube']}_seed{args.seed}"
     np.savez(args.out / f"{stem}.npz", **rollout)
     if frames:
         import imageio

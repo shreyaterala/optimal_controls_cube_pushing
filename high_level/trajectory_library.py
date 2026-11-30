@@ -67,7 +67,7 @@ class Trajectory:
 class TrajectoryGenerator:
     """Sample random cube paths the SO-101 can push along.
 
-    traj_class: "base" / "bezier" (a cubic Bezier that leaves the start along a given heading and
+    traj_class: "base" / "bezier" (a quartic Bezier that leaves the start along a given heading and
         bends towards a random goal) or "line" (a straight segment).
     model, data: the simulation. ``data`` is only read; all checks run on a private scratch copy.
     num_points: waypoints of the path that are checked in the configuration space.
@@ -275,9 +275,16 @@ class TrajectoryGenerator:
         # The path leaves along `heading` and arrives rotated by twice the chord angle (a circular-arc-like bend).
         cos2, sin2 = np.cos(2 * turn), np.sin(2 * turn)
         arrival = np.array([cos2 * heading[0] - sin2 * heading[1], sin2 * heading[0] + cos2 * heading[1]])
-        p1 = start + distance / 3 * heading
-        p2 = goal - distance / 3 * arrival
-        return (1 - u) ** 3 * start + 3 * (1 - u) ** 2 * u * p1 + 3 * (1 - u) * u**2 * p2 + u**3 * goal
+        p1 = start + distance / 4 * heading
+        p3 = goal - distance / 4 * arrival
+        p2 = 0.5 * (p1 + p3)
+        return (
+            (1 - u) ** 4 * start
+            + 4 * (1 - u) ** 3 * u * p1
+            + 6 * (1 - u) ** 2 * u**2 * p2
+            + 4 * (1 - u) * u**3 * p3
+            + u**4 * goal
+        )
 
     @staticmethod
     def _min_radius(path):

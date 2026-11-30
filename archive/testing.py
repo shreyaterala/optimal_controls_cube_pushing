@@ -4,7 +4,7 @@ import glfw
 import mujoco
 import mujoco.viewer
 import numpy as np
-from tabletop_env.env import make_push_env
+from tabletop_env.env import CUBE_VARIANTS, make_push_env
 from force_controller import ResolvedRateController
 
 DESIRED_DISTANCE = 0.20
@@ -170,6 +170,35 @@ def _measure_push_force(world, cube_geom_id, push_direction, base_id):
     return push_force_magnitude * push_direction
 
 
+def _draw_push_path(viewer, start_pos: np.ndarray, goal_pos: np.ndarray) -> None:
+    """Render the push path and goal endpoint on the tabletop in the MuJoCo viewer."""
+    scn = viewer.user_scn
+    scn.ngeom = 0
+
+    start = np.array([start_pos[0], start_pos[1], 0.002], dtype=np.float64)
+    goal = np.array([goal_pos[0], goal_pos[1], 0.002], dtype=np.float64)
+
+    mujoco.mjv_initGeom(
+        scn.geoms[0],
+        mujoco.mjtGeom.mjGEOM_CAPSULE,
+        np.zeros(3),
+        np.zeros(3),
+        np.eye(3).flatten(),
+        np.array([0.15, 0.80, 0.35, 0.9], dtype=np.float32),
+    )
+    mujoco.mjv_connector(scn.geoms[0], mujoco.mjtGeom.mjGEOM_CAPSULE, 0.0025, start, goal)
+
+    mujoco.mjv_initGeom(
+        scn.geoms[1],
+        mujoco.mjtGeom.mjGEOM_CYLINDER,
+        np.array([0.012, 0.001, 0.0], dtype=np.float64),
+        np.array([goal_pos[0], goal_pos[1], 0.001], dtype=np.float64),
+        np.eye(3).flatten(),
+        np.array([0.15, 0.80, 0.35, 0.9], dtype=np.float32),
+    )
+    scn.ngeom = 2
+
+
 def _start_push(world):
     model, data = world.model, world.data
     push_direction = _start_in_contact(world)
@@ -212,10 +241,12 @@ def _start_push(world):
     )
 
 
-def main():
-    CUBE = "steel"
-    envs = make_push_env(n_envs=1, variants=[CUBE])
-    vec_env = envs[f"so101_push_{CUBE}"][0]
+def main(cube: str | None = None):
+    if cube is None:
+        cube = str(np.random.default_rng().choice(list(CUBE_VARIANTS)))
+    print(f"Selected cube variant: {cube}")
+    envs = make_push_env(n_envs=1, variants=[cube])
+    vec_env = envs[f"so101_push_{cube}"][0]
 
     try:
         robot_env = vec_env.envs[0].unwrapped
@@ -237,6 +268,7 @@ def main():
         ) as viewer:
             while viewer.is_running():
                 with viewer.lock():
+                    viewer.user_scn.ngeom = 0
                     world = _reset_to_home(robot_env)
                 stage_time = data.time
                 viewer.sync()
@@ -258,6 +290,8 @@ def main():
                         cube_geom_id,
                         base_id,
                     ) = _start_push(world)
+                    goal_pos = initial_cube_pos + DESIRED_DISTANCE * push_direction
+                    _draw_push_path(viewer, initial_cube_pos, goal_pos)
                 stage_time = data.time
                 viewer.sync()
                 stage = _wait_for_space(
