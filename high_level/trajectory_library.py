@@ -90,12 +90,12 @@ class TrajectoryGenerator:
         tol,
         data=None,
         dt=1.0 / 30.0,
-        speed=0.03,
+        speed=0.1, # 0.03
         standoff=0.03,
         push_height=0.02,
         approach_back=0.03,
         approach_lift=0.035,
-        length_range=(0.08, 0.16),
+        length_range=(0.08, 0.32), # 0.08, 0.16
         max_turn=np.deg2rad(50.0),
         min_radius=0.08,
         table_margin=0.05,
