@@ -1,1 +1,10 @@
-tabletop_env/__pycache__/env.cpython-310.pyc
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local simulation and evaluation outputs
+MUJOCO_LOG.TXT
+/rollouts/
+/eval_results/
+/eval_repeat/
+/local_results/
