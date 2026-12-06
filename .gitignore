@@ -8,3 +8,15 @@ MUJOCO_LOG.TXT
 /eval_results/
 /eval_repeat/
 /local_results/
+__pycache__/main.cpython-310.pyc
+__pycache__/setup.cpython-310.pyc
+__pycache__/testing.cpython-310.pyc
+high_level/__pycache__/__init__.cpython-310.pyc
+high_level/__pycache__/estimator.cpython-310.pyc
+high_level/__pycache__/loss.cpython-310.pyc
+high_level/__pycache__/mpc_base.cpython-310.pyc
+high_level/__pycache__/trajectory_library.cpython-310.pyc
+rollouts/mpc_ice_seed0.npz
+rollouts/mpc_rubber_seed0.npz
+rollouts/mpc_wood_seed0.npz
+.gitignore

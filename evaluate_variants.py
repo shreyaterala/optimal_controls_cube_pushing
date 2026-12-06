@@ -670,6 +670,16 @@ def _run_single_trial(
     traj_class: str,
     record: bool,
     video_path: Path | None,
+    explore_end: float = 0.45,
+    explore_amp: float = 0.5,
+    explore_cycles: float = 2.0,
+    stop_on_converge: bool = True,
+    converge_tol: float = 0.02,
+    converge_patience: int = 10,
+    policy: str = "mpc",
+    pos_noise: float = 0.003,
+    force_noise: float = 0.15,
+    use_ekf: bool = True,
 ) -> tuple[dict, dict | None]:
     """Run one rollout, save optional video, and return (summary_entry, rollout_or_none)."""
     try:
@@ -681,6 +691,16 @@ def _run_single_trial(
             estimate=estimate,
             traj_class=traj_class,
             record=record,
+            explore_end=explore_end,
+            explore_amp=explore_amp,
+            explore_cycles=explore_cycles,
+            stop_on_converge=stop_on_converge,
+            converge_tol=converge_tol,
+            converge_patience=converge_patience,
+            policy=policy,
+            pos_noise=pos_noise,
+            force_noise=force_noise,
+            use_ekf=use_ekf,
         )
     except Exception as exc:
         print(f"  FAILED: {exc}")
@@ -730,6 +750,7 @@ def _run_single_trial(
         "contact_fraction": float(rollout["contact"].mean()),
         "mpc_solve_time_median_ms": float(np.median(rollout["solve_time"]) * 1e3),
         "mpc_converged_fraction": float(rollout["solved"].mean()),
+        "fell_off_table": bool(rollout["cube_pos"][-1, 2] < -0.01),
         "video_path": saved_video,
     }
     return entry, rollout
@@ -748,6 +769,16 @@ def evaluate(
     sweep_mass_bounds: tuple[float, float] = (0.02, 0.30),
     sweep_friction_bounds: tuple[float, float] = (0.1, 0.9),
     sweep_steps: int = 10,
+    explore_end: float = 0.45,
+    explore_amp: float = 0.5,
+    explore_cycles: float = 2.0,
+    stop_on_converge: bool = True,
+    converge_tol: float = 0.02,
+    converge_patience: int = 10,
+    policy: str = "mpc",
+    pos_noise: float = 0.003,
+    force_noise: float = 0.15,
+    use_ekf: bool = True,
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     video_dir = out_dir / "videos"
@@ -770,7 +801,17 @@ def evaluate(
             init_friction=init_friction,
             traj_class=traj_class,
             record=record,
-            video_path=video_dir / f"mpc_{variant}_seed{seed}.mp4",
+            video_path=video_dir / f"{policy}_{variant}_seed{seed}.mp4",
+            explore_end=explore_end,
+            explore_amp=explore_amp,
+            explore_cycles=explore_cycles,
+            stop_on_converge=stop_on_converge,
+            converge_tol=converge_tol,
+            converge_patience=converge_patience,
+            policy=policy,
+            pos_noise=pos_noise,
+            force_noise=force_noise,
+            use_ekf=use_ekf,
         )
         results.append(entry)
         if rollout is None:
@@ -821,7 +862,17 @@ def evaluate(
                     init_friction=mu0,
                     traj_class=traj_class,
                     record=record,
-                    video_path=video_dir / f"sweep_{sweep_variant}_m{m0:.4f}_mu{mu0:.3f}_seed{seed}.mp4",
+                    video_path=video_dir / f"sweep_{policy}_{sweep_variant}_m{m0:.4f}_mu{mu0:.3f}_seed{seed}.mp4",
+                    explore_end=explore_end,
+                    explore_amp=explore_amp,
+                    explore_cycles=explore_cycles,
+                    stop_on_converge=stop_on_converge,
+                    converge_tol=converge_tol,
+                    converge_patience=converge_patience,
+                    policy=policy,
+                    pos_noise=pos_noise,
+                    force_noise=force_noise,
+                    use_ekf=use_ekf,
                 )
                 entry["init_mass_kg"] = float(m0)
                 entry["init_friction"] = float(mu0)
@@ -852,11 +903,25 @@ def evaluate(
         )
 
     report = {
+        "controller": policy,
         "seed": seed,
         "estimate": estimate,
         "init_mass": init_mass if estimate else None,
         "init_friction": init_friction if estimate else None,
         "traj_class": traj_class,
+        "exploration": {
+            "explore_end": explore_end,
+            "explore_amp": explore_amp,
+            "explore_cycles": explore_cycles,
+            "stop_on_converge": stop_on_converge,
+            "converge_tol": converge_tol,
+            "converge_patience": converge_patience,
+        },
+        "sensor_model": {
+            "pos_noise_m": pos_noise,
+            "force_noise_N": force_noise,
+            "use_ekf": use_ekf,
+        },
         "variants": results,
         "param_sweep": {
             "variant": sweep_variant,
@@ -887,7 +952,17 @@ if __name__ == "__main__":
     parser.add_argument("--sweep-friction-bounds", nargs=2, type=float, default=[0.1, 0.9], metavar=("LOW", "HIGH"))
     parser.add_argument("--sweep-steps", type=int, default=10, help="number of equally spaced sweep points per axis")
     parser.add_argument("--no-sweep", action="store_true", help="skip the initial parameter sweep")
-    parser.add_argument("--traj", default="base", choices=("base", "bezier", "line"))
+    parser.add_argument("--traj", default="bezier", choices=("base", "bezier", "line"))
+    parser.add_argument("--controller", default="mpc", choices=("mpc", "lqr", "pid"), help="high-level controller")
+    parser.add_argument("--explore-end", type=float, default=0.45, help="end of fixed exploration window in [0, 1]")
+    parser.add_argument("--explore-amp", type=float, default=0.5, help="speed modulation amplitude (< 1.0)")
+    parser.add_argument("--explore-cycles", type=float, default=2.0, help="accel/decel cycles during exploration")
+    parser.add_argument("--no-stop-on-converge", action="store_true", help="use fixed explore-end window instead of stopping on convergence")
+    parser.add_argument("--converge-tol", type=float, default=0.02, help="relative parameter change tolerance for convergence")
+    parser.add_argument("--converge-patience", type=int, default=10, help="consecutive steps within converge-tol before stopping exploration")
+    parser.add_argument("--pos-noise", type=float, default=0.003, help="Gaussian std dev [m] for ArUco/webcam XY position noise")
+    parser.add_argument("--force-noise", type=float, default=0.15, help="Gaussian std dev [N] for force noise from SO-101 STS3215 torque error")
+    parser.add_argument("--no-ekf", action="store_true", help="disable CubeEKF observer")
     parser.add_argument("--out", type=Path, default=Path("eval_results"))
     parser.add_argument("--no-video", action="store_true", help="skip saving rollout videos")
     args = parser.parse_args()
@@ -905,4 +980,14 @@ if __name__ == "__main__":
         sweep_mass_bounds=(args.sweep_mass_bounds[0], args.sweep_mass_bounds[1]),
         sweep_friction_bounds=(args.sweep_friction_bounds[0], args.sweep_friction_bounds[1]),
         sweep_steps=args.sweep_steps,
+        explore_end=args.explore_end,
+        explore_amp=args.explore_amp,
+        explore_cycles=args.explore_cycles,
+        stop_on_converge=not args.no_stop_on_converge,
+        converge_tol=args.converge_tol,
+        converge_patience=args.converge_patience,
+        policy=args.controller,
+        pos_noise=args.pos_noise,
+        force_noise=args.force_noise,
+        use_ekf=not args.no_ekf,
     )

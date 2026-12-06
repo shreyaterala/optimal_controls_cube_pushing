@@ -95,14 +95,19 @@ class TrajectoryGenerator:
         push_height=0.02,
         approach_back=0.03,
         approach_lift=0.035,
-        length_range=(0.08, 0.32), # 0.08, 0.16
-        max_turn=np.deg2rad(50.0),
-        min_radius=0.08,
+        length_range=(0.08, 0.16), # 0.08, 0.16
+        max_turn=np.deg2rad(60.0), # 50.0
+        min_radius=0.05, # 0.08
         table_margin=0.05,
         joint_margin=np.deg2rad(3.0),
         joint_names=ARM_JOINTS,
         site_name="gripperframe",
         cube_body="cube",
+        explore_range=(0.05, 0.45),
+        explore_amp=0.5,
+        explore_cycles=2.0,
+        goal_at_edge=True,
+        edge_margin=0.02,
     ):
         if traj_class not in ("base", "bezier", "line"):
             raise ValueError(f"Unknown traj_class {traj_class!r}; expected 'base', 'bezier' or 'line'.")
@@ -123,6 +128,13 @@ class TrajectoryGenerator:
         self.max_turn = float(max_turn)
         self.min_radius = float(min_radius)
         self.joint_margin = float(joint_margin)
+        self.explore_range = (float(explore_range[0]), float(explore_range[1]))
+        self.explore_amp = float(explore_amp)
+        if abs(self.explore_amp) >= 1.0:
+            raise ValueError(f"explore_amp must satisfy |explore_amp| < 1.0, got {self.explore_amp}")
+        self.explore_cycles = float(explore_cycles)
+        self.goal_at_edge = bool(goal_at_edge)
+        self.edge_margin = float(edge_margin)
 
         # A gripper frame is a site, not a body.
         self.site_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, site_name)
@@ -142,11 +154,25 @@ class TrajectoryGenerator:
         self.arm_geoms = np.flatnonzero(model.body_rootid[model.geom_bodyid] == arm_root)
         self.cube_geoms = np.flatnonzero(model.geom_bodyid == self.cube_id)
 
-        # The cube must stay on the table top.
+        # The cube must stay on the table top (up to edge_margin on the +x cliff edge when goal_at_edge is True).
         table = model.geom("table")
+        self.table_x_max = float(table.pos[0] + table.size[0])
         self.xy_low = table.pos[:2] - table.size[:2] + table_margin
         self.xy_high = table.pos[:2] + table.size[:2] - table_margin
+        if self.goal_at_edge:
+            self.xy_high[0] = self.table_x_max - self.edge_margin + 1e-4
         self.base_xy = model.body(arm_root).pos[:2].copy()
+
+        # Detect static cylindrical/box corridor obstacles named "obstacle_*".
+        cube_geom_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "cube_geom")
+        self.cube_radius = float(np.linalg.norm(model.geom_size[cube_geom_id, :2])) if cube_geom_id >= 0 else 0.02
+        self.obstacles: list[tuple[np.ndarray, float]] = []
+        for gid in range(model.ngeom):
+            gname = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, gid) or ""
+            if gname.startswith("obstacle"):
+                obs_xy = model.geom_pos[gid, :2].copy()
+                obs_r = float(model.geom_size[gid, 0])
+                self.obstacles.append((obs_xy, obs_r))
 
     # ------------------------------------------------------------------ configuration space
     def _sync(self):
@@ -235,6 +261,10 @@ class TrajectoryGenerator:
         """Check the approach and every waypoint of a path (M, 2) in the configuration space."""
         if np.any(path < self.xy_low) or np.any(path > self.xy_high):
             return False
+        for obs_xy, obs_r in self.obstacles:
+            min_clear = obs_r + self.cube_radius + 0.004
+            if np.any(np.linalg.norm(path - obs_xy, axis=1) < min_clear):
+                return False
         tangents = np.gradient(path, axis=0)
         tangents /= np.linalg.norm(tangents, axis=1, keepdims=True)
         q = self.data.qpos[self.qpos_ids].copy()
@@ -268,6 +298,29 @@ class TrajectoryGenerator:
         if self.traj_class == "line":
             return start + u * distance * heading
 
+        if self.goal_at_edge:
+            goal_x = self.table_x_max - self.edge_margin
+            goal_y = float(rng.uniform(-0.035, 0.035) * shrink)
+            goal = np.array([goal_x, goal_y])
+            chord = goal - start
+            distance = float(np.linalg.norm(chord))
+            if distance < 0.04:
+                return start + u * 0.04 * heading
+            if self.traj_class == "line":
+                return start + u * chord
+            arrival_angle = float(rng.uniform(-np.deg2rad(15.0), np.deg2rad(15.0)) * shrink)
+            arrival = np.array([np.cos(arrival_angle), np.sin(arrival_angle)])
+            p1 = start + distance / 4 * heading
+            p3 = goal - distance / 4 * arrival
+            p2 = 0.5 * (p1 + p3)
+            return (
+                (1 - u) ** 4 * start
+                + 4 * (1 - u) ** 3 * u * p1
+                + 6 * (1 - u) ** 2 * u**2 * p2
+                + 4 * (1 - u) * u**3 * p3
+                + u**4 * goal
+            )
+
         turn = rng.uniform(-self.max_turn, self.max_turn) * shrink
         cos, sin = np.cos(turn), np.sin(turn)
         to_goal = np.array([cos * heading[0] - sin * heading[1], sin * heading[0] + cos * heading[1]])
@@ -296,7 +349,7 @@ class TrajectoryGenerator:
         return 1.0 / max(curvature.max(), 1e-9)
 
     def _time_parameterize(self, path):
-        """Minimum-jerk motion along the path: rest to rest, peak speed ``self.speed``."""
+        """Minimum-jerk motion along the path with optional speed modulation over ``explore_range``."""
         segments = np.linalg.norm(np.diff(path, axis=0), axis=1)
         arc = np.concatenate(([0.0], np.cumsum(segments)))
         length = arc[-1]
@@ -304,8 +357,21 @@ class TrajectoryGenerator:
         steps = int(np.ceil(duration / self.dt))
         time = np.arange(steps + 1) * self.dt
         tau = np.clip(time / duration, 0.0, 1.0)
-        s = length * (10 * tau**3 - 15 * tau**4 + 6 * tau**5)
-        s_dot = length / duration * (30 * tau**2 - 60 * tau**3 + 30 * tau**4)
+        # s = length * (10 * tau**3 - 15 * tau**4 + 6 * tau**5)
+        # s_dot = length / duration * (30 * tau**2 - 60 * tau**3 + 30 * tau**4)
+        base = 30 * tau**2 - 60 * tau**3 + 30 * tau**4
+        t0, t1 = self.explore_range
+        mod = np.ones_like(tau)
+        if self.explore_amp != 0.0 and t1 > t0:
+            in_win = (tau >= t0) & (tau <= t1)
+            u = (tau[in_win] - t0) / (t1 - t0)
+            envelope = np.sin(np.pi * u) ** 2
+            mod[in_win] = 1.0 + self.explore_amp * envelope * np.sin(2.0 * np.pi * self.explore_cycles * u)
+        raw_s_dot = base * mod
+        s = np.concatenate(([0.0], np.cumsum(0.5 * (raw_s_dot[:-1] + raw_s_dot[1:]) * self.dt)))
+        scale = length / max(s[-1], 1e-9)
+        s *= scale
+        s_dot = raw_s_dot * scale
         pos = np.stack([np.interp(s, arc, path[:, i]) for i in range(2)], axis=1)
         tangent = np.gradient(path, arc, axis=0)
         tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)

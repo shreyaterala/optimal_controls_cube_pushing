@@ -25,9 +25,12 @@ import mujoco
 import numpy as np
 
 from force_controller import ResolvedRateController
+from high_level.ekf import CubeEKF
 from high_level.estimator import ParameterEstimator
 from high_level.loss import cross_track_error
+from high_level.lqr_base import LQR_policy
 from high_level.mpc_base import BASE_policy
+from high_level.pid_base import PID_policy
 from high_level.trajectory_library import TrajectoryGenerator
 from tabletop_env.env import CUBE_VARIANTS, JOINTS, make_push_env
 from archive.testing import _move_to_home
@@ -180,6 +183,16 @@ def main(
     push_height=0.012,        # height of the gripper site above the table while pushing [m]
     camera="front",
     record=True,
+    explore_end=0.45,         # fraction of path for fixed-window exploration (when stop_on_converge=False)
+    explore_amp=0.5,          # speed modulation amplitude (< 1.0)
+    explore_cycles=2.0,       # modulation cycles over the exploration window
+    stop_on_converge=True,    # when estimating, modulate speed online until mass & friction converge
+    converge_tol=0.02,        # relative change tolerance for parameter convergence
+    converge_patience=10,     # consecutive steps within converge_tol before stopping exploration
+    policy="mpc",             # high-level controller: "mpc" (NMPC), "lqr" (5-state LTV-LQR), or "pid"
+    pos_noise=0.003,          # std dev [m] of Gaussian ArUco/webcam XY position noise (~3 mm at 640x480, 0.45 m)
+    force_noise=0.15,         # std dev [N] of Gaussian force noise from SO-101 STS3215 torque error (~0.04 Nm / 0.27 m)
+    use_ekf=True,             # run CubeEKF observer on noisy position/force measurements
 ):
     """Push the cube along a random reference with the MPC; return (rollout dict, frames)."""
     if cube is None:
@@ -195,9 +208,13 @@ def main(
     mujoco.mj_step(model, data, nstep=int(0.5 / model.opt.timestep))
 
     # Reference for the cube, from where it is now to a random reachable goal.
+    online_explore = bool(estimate and stop_on_converge)
     generator = TrajectoryGenerator(traj_class=traj_class, model=model, data=data, num_points=20,
                                     num_trials=25, tol=1e-3, dt=control_dt, standoff=standoff,
-                                    push_height=push_height)
+                                    push_height=push_height,
+                                    explore_range=(0.05, float(explore_end)),
+                                    explore_amp=0.0 if online_explore else float(explore_amp),
+                                    explore_cycles=float(explore_cycles))
     trajectory = random_trajectory(generator, data, np.random.default_rng(seed))
     world.set_path(trajectory.pos)
 
@@ -219,37 +236,106 @@ def main(
     direction = trajectory.heading(0.0)
     offset = approach_cube(world, controller, sensor, generator, direction, frames if record else None, camera)
 
-    mpc = BASE_policy(model, trajectory, mass=mass, friction=friction)
+    if policy == "mpc":
+        mpc = BASE_policy(model, trajectory, mass=mass, friction=friction)
+    elif policy == "lqr":
+        mpc = LQR_policy(model, trajectory, mass=mass, friction=friction)
+    elif policy == "pid":
+        mpc = PID_policy(model, trajectory, mass=mass, friction=friction)
+    else:
+        raise ValueError(f"Unknown policy {policy!r}; expected 'mpc', 'lqr', or 'pid'.")
     estimator = ParameterEstimator(mass, friction, control_dt, gravity=mpc.gravity) if estimate else None
     cube_qadr = model.jnt_qposadr[model.body("cube").jntadr[0]]
     cube_pos0, _ = controller.get_object_state("cube")
+    noise_rng = np.random.default_rng(None if seed is None else seed + 1000)
+    ekf = (
+        CubeEKF(
+            cube_pos0[:2],
+            mass=mass,
+            friction=friction,
+            gravity=mpc.gravity,
+            pos_noise_std=pos_noise,
+            force_noise_std=force_noise,
+        )
+        if use_ekf
+        else None
+    )
 
     keys = ("time", "force_cmd", "force_meas", "vel_pred", "direction", "q_cmd", "q", "ee_pos", "cube_pos",
-            "cube_quat", "cube_vel", "ref_pos", "ref_time", "contact", "solve_time", "solved",
+            "cube_quat", "cube_vel", "obs_pos", "ref_pos", "ref_time", "contact", "solve_time", "solved",
             "mass_est", "friction_est")
     log = {key: [] for key in keys}
-    force_meas, raw_force, contact = np.zeros(3), np.zeros(3), 0.0
+    force_meas, raw_force, noisy_force, contact = np.zeros(3), np.zeros(3), np.zeros(3), 0.0
+    prev_obs_pos, prev_obs_vel = cube_pos0.copy(), np.zeros(6)
     goal_heading = trajectory.heading(trajectory.duration)
     done = False
     t_start = data.time
+    t_ref = 0.0
+    excitation_gain = 1.0 if online_explore else 0.0
+    converged = not online_explore
+    stable_steps = 0
+    min_samples = estimator.segment * 3 if estimator is not None else 0
+    prev_m, prev_mu = mpc.mass, mpc.friction
 
     n_steps = int(np.ceil((trajectory.duration + settle_time) / control_dt))
-    for _ in range(n_steps):
+    for step_idx in range(n_steps):
         t = data.time - t_start
-        cube_pos, cube_vel = controller.get_object_state("cube")
-        force_meas += force_filter * (raw_force - force_meas)
+        true_pos, true_vel = controller.get_object_state("cube")
+        meas_pos_xy = true_pos[:2] + (noise_rng.normal(0.0, pos_noise, size=2) if pos_noise > 0.0 else 0.0)
+
+        if ekf is not None:
+            if step_idx > 0:
+                ekf.predict(noisy_force[:2], control_dt)
+            ekf.update(meas_pos_xy)
+            obs_pos, obs_vel = ekf.state(z=true_pos[2])
+        else:
+            obs_pos = np.array([meas_pos_xy[0], meas_pos_xy[1], true_pos[2]], dtype=float)
+            if step_idx > 0:
+                v_fd = (obs_pos[:2] - prev_obs_pos[:2]) / control_dt
+                obs_vel = np.array([v_fd[0], v_fd[1], 0.0, 0.0, 0.0, 0.0], dtype=float)
+            else:
+                obs_vel = np.zeros(6, dtype=float)
+
+        # Estimator: compare the observed cube response over the previous step with the measured force.
+        if estimator is not None and step_idx > 0 and not done:
+            estimator.add(prev_obs_vel, obs_vel, obs_pos - prev_obs_pos, noisy_force)
+            if estimator.update():
+                mpc.set_params(mass=estimator.mass, friction=estimator.friction)
+                if ekf is not None:
+                    ekf.set_params(mass=estimator.mass, friction=estimator.friction)
+
+        force_meas += force_filter * (noisy_force - force_meas)
         # A pusher cannot bring the cube back: the push is over once the cube passes the goal line.
-        done = done or float((cube_pos[:2] - trajectory.goal) @ goal_heading) > -goal_tolerance
+        done = done or float((obs_pos[:2] - trajectory.goal) @ goal_heading) > -goal_tolerance
+
+        if online_explore and not converged and len(estimator._steps) >= min_samples:
+            rel_dm = abs(mpc.mass - prev_m) / max(prev_m, 1e-6)
+            rel_dmu = abs(mpc.friction - prev_mu) / max(prev_mu, 1e-6)
+            if rel_dm < converge_tol and rel_dmu < converge_tol and estimator.residual < estimator.threshold:
+                stable_steps += 1
+                if stable_steps >= converge_patience:
+                    converged = True
+            else:
+                stable_steps = 0
+            prev_m, prev_mu = mpc.mass, mpc.friction
+        if converged and excitation_gain > 0.0:
+            excitation_gain = max(0.0, excitation_gain - control_dt / 0.3)
+
+        if online_explore:
+            rate = 1.0 + excitation_gain * explore_amp * np.sin(2.0 * np.pi * explore_cycles * min(t / max(trajectory.duration, 1e-6), 1.0))
+            t_ref = min(t_ref + control_dt * rate, trajectory.duration)
+        else:
+            t_ref = t
 
         # High level: plan the force on the cube and how the push direction should turn.
-        plan = mpc.mpc_step(cube_pos, cube_vel, direction, t)
+        plan = mpc.mpc_step(obs_pos, obs_vel, direction, t_ref)
         if done:
             plan.force[:], plan.velocity[:], plan.heading_rate = 0.0, 0.0, 0.0
         turn = plan.heading_rate * control_dt
         direction = np.array([np.cos(turn) * direction[0] - np.sin(turn) * direction[1],
                               np.sin(turn) * direction[0] + np.cos(turn) * direction[1]])
         normal = np.array([direction[0], direction[1], 0.0])
-        contact_point = np.array([cube_pos[0], cube_pos[1], generator.push_height]) - offset * normal
+        contact_point = np.array([obs_pos[0], obs_pos[1], generator.push_height]) - offset * normal
 
         # Low level: v = v_pred + k_F (F_des - F_meas) along the push line, position hold across it.
         q_cmd = controller.step(
@@ -262,17 +348,14 @@ def main(
             measured_force=(force_meas @ normal) * normal,
         )
         raw_force, contact = sensor.step(world.substeps)
-
-        # Estimator: compare the cube's response over this step with what the model explains.
-        if estimator is not None and not done:
-            new_pos, new_vel = controller.get_object_state("cube")
-            estimator.add(cube_vel, new_vel, new_pos - cube_pos, raw_force)
-            if estimator.update():
-                mpc.set_params(mass=estimator.mass, friction=estimator.friction)
+        noisy_force = raw_force + (
+            np.array([*noise_rng.normal(0.0, force_noise, size=2), 0.0]) if force_noise > 0.0 else 0.0
+        )
+        prev_obs_pos, prev_obs_vel = obs_pos.copy(), obs_vel.copy()
 
         log["time"].append(t)
         log["force_cmd"].append(plan.force)
-        log["force_meas"].append(raw_force)
+        log["force_meas"].append(noisy_force)
         log["vel_pred"].append(plan.velocity)
         log["direction"].append(normal)
         log["q_cmd"].append(q_cmd)
@@ -280,7 +363,8 @@ def main(
         log["ee_pos"].append(data.site_xpos[controller.site_id].copy())
         log["cube_pos"].append(data.qpos[cube_qadr : cube_qadr + 3].copy())
         log["cube_quat"].append(data.qpos[cube_qadr + 3 : cube_qadr + 7].copy())
-        log["cube_vel"].append(cube_vel)
+        log["cube_vel"].append(true_vel)
+        log["obs_pos"].append(obs_pos)
         log["ref_pos"].append(trajectory.sample(t)[0])
         log["ref_time"].append(plan.ref_time)
         log["contact"].append(contact)
@@ -307,14 +391,22 @@ def main(
 
 def summarize(rollout):
     error = rollout["cross_track_error"] * 1e3
+    m_est = float(rollout["mass_est"][-1])
+    m_true = float(rollout["mass_true"])
+    m_err = m_est - m_true
+    m_rel = abs(m_err) / max(m_true, 1e-9) * 100.0
+    mu_est = float(rollout["friction_est"][-1])
+    mu_true = float(rollout["friction_true"])
+    mu_err = mu_est - mu_true
+    mu_rel = abs(mu_err) / max(mu_true, 1e-9) * 100.0
     return (f"path error mean {error.mean():.1f} mm, max {error.max():.1f} mm | "
             f"goal error {rollout['goal_error'] * 1e3:.1f} mm | "
             f"contact {rollout['contact'].mean() * 100:.0f}% of the time | "
             f"MPC solve {np.median(rollout['solve_time']) * 1e3:.0f} ms median, "
             f"{rollout['solved'].mean() * 100:.0f}% converged | "
-            f"model m {rollout['mass_est'][-1]:.3f} kg, mu {rollout['friction_est'][-1]:.2f}, "
-            f"mu*m {rollout['mass_est'][-1] * rollout['friction_est'][-1]:.4f} "
-            f"(true {rollout['mass_true'] * rollout['friction_true']:.4f})")
+            f"model m {m_est:.4f} kg (true {m_true:.4f}, err {m_err:+.4f} kg / {m_rel:.1f}%), "
+            f"mu {mu_est:.3f} (true {mu_true:.3f}, err {mu_err:+.3f} / {mu_rel:.1f}%), "
+            f"mu*m {m_est * mu_est:.4f} (true {m_true * mu_true:.4f})")
 
 
 if __name__ == "__main__":
@@ -324,7 +416,16 @@ if __name__ == "__main__":
     parser.add_argument("--mass", type=float, default=None, help="MPC mass estimate [kg] (default: true value)")
     parser.add_argument("--friction", type=float, default=None, help="MPC friction estimate (default: true value)")
     parser.add_argument("--estimate", action="store_true", help="estimate mass and friction online")
-    parser.add_argument("--traj", default="base", choices=("base", "bezier", "line"))
+    parser.add_argument("--traj", default="bezier", choices=("base", "bezier", "line"))
+    parser.add_argument("--controller", default="mpc", choices=("mpc", "lqr", "pid"), help="high-level controller")
+    parser.add_argument("--explore-end", type=float, default=0.45, help="end of fixed exploration window in [0, 1]")
+    parser.add_argument("--explore-amp", type=float, default=0.5, help="speed modulation amplitude (< 1.0)")
+    parser.add_argument("--explore-cycles", type=float, default=2.0, help="accel/decel cycles during exploration")
+    parser.add_argument("--no-stop-on-converge", action="store_true", help="use fixed explore-end window instead of stopping on convergence")
+    parser.add_argument("--converge-tol", type=float, default=0.02, help="relative parameter change tolerance for convergence")
+    parser.add_argument("--pos-noise", type=float, default=0.003, help="Gaussian std dev [m] for ArUco/webcam XY position noise")
+    parser.add_argument("--force-noise", type=float, default=0.15, help="Gaussian std dev [N] for force noise from SO-101 STS3215 torque error")
+    parser.add_argument("--no-ekf", action="store_true", help="disable the CubeEKF observer and use raw finite differences")
     parser.add_argument("--out", type=Path, default=Path("rollouts"))
     parser.add_argument("--no-video", action="store_true")
     args = parser.parse_args()
@@ -332,12 +433,20 @@ if __name__ == "__main__":
     try:
         rollout, frames = main(cube=args.cube, seed=args.seed, mass=args.mass, friction=args.friction,
                                estimate=args.estimate,
-                               traj_class=args.traj, record=not args.no_video)
+                               traj_class=args.traj, record=not args.no_video,
+                               explore_end=args.explore_end, explore_amp=args.explore_amp,
+                               explore_cycles=args.explore_cycles,
+                               stop_on_converge=not args.no_stop_on_converge,
+                               converge_tol=args.converge_tol,
+                               policy=args.controller,
+                               pos_noise=args.pos_noise,
+                               force_noise=args.force_noise,
+                               use_ekf=not args.no_ekf)
     finally:
         close_scenes()
     print(summarize(rollout))
     args.out.mkdir(parents=True, exist_ok=True)
-    stem = f"mpc_{rollout['cube']}_seed{args.seed}"
+    stem = f"{args.controller}_{rollout['cube']}_seed{args.seed}"
     np.savez(args.out / f"{stem}.npz", **rollout)
     if frames:
         import imageio
