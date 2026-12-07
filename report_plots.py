@@ -276,18 +276,24 @@ def _load_xy(root: Path, row: dict) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _examples(directory: Path, root: Path, rows: list[dict], notice: str) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(15, 7))
-    for ax, families, title in zip(axes, (("bezier", "base"), ("line",)),
-                                   ("Base / Bezier alias", "Line")):
+    fig, axes = plt.subplots(2, 3, figsize=(19, 12))
+    panels = [(axes[i, j], family, seed)
+              for i, family in enumerate(("bezier", "line"))
+              for j, seed in enumerate((1, 2, 3))]
+    for ax, family, seed in panels:
         notes: list[str] = []
         references: list[np.ndarray] = []
         for controller, color in zip(CONTROLLERS, COLORS):
-            candidates = [r for family in families for r in rows
+            candidates = [r for r in rows
                           if r["traj_class"] == family and r["controller"] == controller
-                          and r["seed"] == 1 and r["variant"] == "steel"]
+                          and r["seed"] == seed and r["variant"] == "steel"]
             loaded = None
             problems = []
             for row in candidates:
+                if not _ok(row):
+                    error = str(row.get("error", "execution error"))
+                    problems.append("path generation failed" if "trajectory" in error.lower() else error)
+                    continue
                 try:
                     reference, actual = _load_xy(root, row)
                     if not np.isfinite(reference).all() or not np.isfinite(actual).any():
@@ -318,8 +324,7 @@ def _examples(directory: Path, root: Path, rows: list[dict], notice: str) -> Non
                     label=f"{controller.upper()} ({outcome})")
             if not np.isfinite(actual).all():
                 notes.append(f"{controller.upper()}: nonfinite samples shown as gaps")
-            notes.append(f"{controller.upper()}: source {row['traj_class']}, seed 1")
-        ax.set_title(f"{title} | seed 1 | standard steel")
+        ax.set_title(f"{family.capitalize()} | seed {seed} | standard steel")
         ax.set_xlabel("x [m]")
         ax.set_ylabel("y [m]")
         ax.set_aspect("equal", adjustable="datalim")
@@ -327,15 +332,129 @@ def _examples(directory: Path, root: Path, rows: list[dict], notice: str) -> Non
         if references:
             ax.legend(fontsize=8, loc="best")
         else:
-            ax.text(0.5, 0.5, "No usable seed-1 steel rollouts", transform=ax.transAxes, ha="center")
-        ax.text(0, -0.16, "\n".join(notes), transform=ax.transAxes, va="top", fontsize=8)
-    fig.suptitle("Example trajectories (including failed trials when a rollout is available)")
-    fig.tight_layout(rect=(0, 0.22, 1, 0.94))
+            generation_failed = any("path generation failed" in note for note in notes)
+            message = ("No reachable trajectory generated\nNo controller rollout available"
+                       if generation_failed else "No usable rollout available")
+            ax.text(0.5, 0.5, message, transform=ax.transAxes,
+                    ha="center", va="center", color="#9b2626")
+        if notes:
+            ax.text(0, -0.19, "\n".join(notes), transform=ax.transAxes, va="top", fontsize=8)
+    fig.suptitle("Desired versus actual trajectories across seeds 1, 2, and 3\n"
+                 "Standard steel; PID, LQR, and MPC with EKF; failed generation shown explicitly")
+    fig.tight_layout(rect=(0.01, 0.12, 0.99, 0.93), h_pad=5.0, w_pad=2.0)
     _save(fig, directory, "example_trajectories", notice)
 
 
+def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False) -> None:
+    """Overlay seeds per material, or group all materials into one figure per size.
+
+    Hue identifies the controller; light-to-dark shades identify seeds 1-3.
+    Missing/error trials are disclosed rather than replaced by another variant.
+    """
+    from matplotlib.lines import Line2D
+
+    root = Path(root).resolve()
+    directory = root / "report"
+    directory.mkdir(parents=True, exist_ok=True)
+    selected, _, _ = _select(rows)
+    palettes = ("Blues", "Oranges", "Greens")
+    levels = (0.48, 0.68, 0.9)
+    reference_colors = ("#aaaaaa", "#666666", "#111111")
+    materials = ("wood", "steel", "rubber", "ice")
+    groups = (("small", "_small", "2"), ("standard", "", "3"), ("large", "_large", "4")) if by_size else [
+        (material, "", "3") for material in materials]
+    for group, suffix, centimetres in groups:
+        panel_materials = materials if by_size else (group,)
+        fig, axes = plt.subplots(len(panel_materials), 2,
+                                 figsize=(18, 22) if by_size else (18, 9), squeeze=False)
+        panels = [(axes[i, j], material, family)
+                  for i, material in enumerate(panel_materials)
+                  for j, family in enumerate(("bezier", "line"))]
+        for ax, material, family in panels:
+            variant = material + suffix
+            missing = []
+            start_labelled = goal_labelled = False
+            for seed in (1, 2, 3):
+                reference = None
+                for controller, palette in zip(CONTROLLERS, palettes):
+                    candidates = [r for r in selected if r["variant"] == variant
+                                  and r["traj_class"] == family and r["seed"] == seed
+                                  and r["controller"] == controller]
+                    row = candidates[0] if candidates else None
+                    if row is None or not _ok(row):
+                        reason = str(row.get("error", "execution error")) if row else "trial absent"
+                        if "trajectory" in reason.lower():
+                            reason = "path generation failed"
+                        missing.append((seed, controller.upper(), reason))
+                        continue
+                    try:
+                        ref, actual = _load_xy(root, row)
+                        if not np.isfinite(ref).all() or not np.isfinite(actual).all():
+                            raise ValueError("nonfinite coordinates")
+                    except (OSError, ValueError, KeyError, TypeError, EOFError, BadZipFile) as exc:
+                        missing.append((seed, controller.upper(), str(exc)))
+                        continue
+                    if reference is None:
+                        reference = ref
+                        ax.plot(ref[:, 0], ref[:, 1], linestyle="--", linewidth=2,
+                                color=reference_colors[seed - 1], zorder=5)
+                        ax.scatter(*ref[0], marker="o", s=28, facecolors="white",
+                                   edgecolors="black", zorder=6,
+                                   label="Reference start" if not start_labelled else "_nolegend_")
+                        ax.scatter(*ref[-1], marker="*", s=95, color="black", zorder=6,
+                                   label="Reference goal" if not goal_labelled else "_nolegend_")
+                        start_labelled = goal_labelled = True
+                    elif reference.shape != ref.shape or not np.allclose(reference, ref, rtol=0, atol=1e-10):
+                        missing.append((seed, controller.upper(), "WARNING: reference differs"))
+                        ax.plot(ref[:, 0], ref[:, 1], ":", color="red", linewidth=1)
+                    color = plt.get_cmap(palette)(levels[seed - 1])
+                    ax.plot(actual[:, 0], actual[:, 1], color=color, linewidth=1.8,
+                            alpha=0.95, zorder=3)
+                    if _boolean(row.get("fell_off_table")) is True:
+                        ax.scatter(*actual[-1], marker="x", color=color, s=55, zorder=6)
+            ax.set_title(f"{material.capitalize()} | {family.capitalize()} | seeds 1, 2, 3", fontsize=14)
+            ax.set_xlabel("x [m]")
+            ax.set_ylabel("y [m]")
+            ax.set_aspect("equal", adjustable="datalim")
+            ax.margins(0.12)
+            ax.grid(alpha=0.25)
+            notes = []
+            for seed in (1, 2, 3):
+                errors = [(c, reason) for s, c, reason in missing if s == seed]
+                if len(errors) == 3 and len({reason for _, reason in errors}) == 1:
+                    notes.append(f"Seed {seed}: {errors[0][1]} (PID, LQR, MPC)")
+                else:
+                    notes.extend(f"Seed {seed}, {c}: {reason}" for c, reason in errors)
+            if notes:
+                ax.text(0.02, 0.98, "\n".join(notes), transform=ax.transAxes,
+                        va="top", fontsize=9, color="#9b2626",
+                        bbox=dict(facecolor="white", alpha=0.9, edgecolor="#dddddd"))
+        handles = [Line2D([0], [0], color=plt.get_cmap(palette)(levels[seed - 1]),
+                          linewidth=2.5, label=f"{controller.upper()} — seed {seed}")
+                   for controller, palette in zip(CONTROLLERS, palettes) for seed in (1, 2, 3)]
+        handles.extend(Line2D([0], [0], color=reference_colors[seed - 1], linestyle="--",
+                              linewidth=2, label=f"Reference — seed {seed}") for seed in (1, 2, 3))
+        fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.035 if by_size else 0.065),
+                   ncol=4, fontsize=10, frameon=False)
+        title = f"{group.capitalize()} cubes — {centimetres} cm — all materials" if by_size else f"{group.capitalize()} — standard 3-cm cube"
+        fig.suptitle(f"{title}\n"
+                     "PID, LQR, MPC with EKF | light to dark = seeds 1 to 3", fontsize=16)
+        fig.text(0.5, 0.015 if by_size else 0.025,
+                 "Dashed = reference; solid = actual; circles = reference starts; stars = goals; x = detected fall. "
+                 "All available outcomes shown; no averaging or seed replacement.",
+                 ha="center", fontsize=9)
+        fig.tight_layout(rect=(0.01, 0.10, 0.99, 0.95) if by_size else (0.01, 0.23, 0.99, 0.91),
+                 w_pad=3, h_pad=3)
+        try:
+            for extension in ("png", "pdf"):
+                stem = f"trajectories_size_{group}" if by_size else f"trajectories_{group}"
+                fig.savefig(directory / f"{stem}.{extension}", dpi=200)
+        finally:
+            plt.close(fig)
+
+
 def generate_report(root: Path, rows: list[dict]) -> None:
-    """Write three PNG/PDF figure pairs and two CSVs under ``root/report``.
+    """Write comparison, example and material figures plus CSVs under ``root/report``.
 
     Metric means exclude execution errors and nonfinite/missing metrics. Task
     success uses all recorded planned trials as its denominator (errors count
@@ -365,3 +484,5 @@ def generate_report(root: Path, rows: list[dict]) -> None:
         _comparison(directory, selected, summary, notice)
         _heatmap(directory, selected, notice)
         _examples(directory, root, selected, notice)
+        material_trajectories(root, selected)
+        material_trajectories(root, selected, by_size=True)

@@ -65,7 +65,7 @@ Keep seeds 1, 2, and 3 visible for Bezier and line; label base as a single-seed 
 
 1. **One main comparison diagram:** rows for `base`, `bezier`, and `line`; columns for mean path error, final goal error, and success count. Compare PID+EKF, LQR+EKF, and MPC+EKF with consistent colors. Label base as seed 1 only (12 trials per controller), and Bezier/line as seeds 1-3 (36 trials per controller). Use success percentages with counts so unequal sample sizes remain clear. Mark base/Bezier as aliases, not independent evidence.
 2. **One cube-variant heatmap:** goal error for each material/size variant, annotated with true mass; average the three seeds separately for Bezier and line, show the single seed for base, and retain individual values in the results table.
-3. **One example-path figure:** desired versus actual paths for standard steel, seed 1, with all three controllers. Show base/Bezier once with the alias noted, and line alongside it. Retain the example even if it fails.
+3. **One example-path figure:** six panels for standard steel, with Bezier and line as rows and seeds 1, 2, and 3 as columns. Overlay the reference and all three controllers in each available panel. Explicitly show Bezier seed-2 generation failure; do not repeat the base alias or omit failed physical outcomes.
 4. **One summary table/CSV:** trajectory label, seed, variant, true mass, controller, path error, goal error, success, fall, computation time, and parameter-estimation errors.
 
 Do not rerun the 100-point initial-guess sweep or add seeds, EKF-off comparisons, or videos for this first report batch. Those are follow-up experiments only if required by the report question.
