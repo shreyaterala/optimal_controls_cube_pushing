@@ -345,7 +345,8 @@ def _examples(directory: Path, root: Path, rows: list[dict], notice: str) -> Non
     _save(fig, directory, "example_trajectories", notice)
 
 
-def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False) -> None:
+def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False,
+                          mpc_only: bool = False) -> None:
     """Overlay seeds per material, or group all materials into one figure per size.
 
     Hue identifies the controller; light-to-dark shades identify seeds 1-3.
@@ -357,7 +358,8 @@ def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False
     directory = root / "report"
     directory.mkdir(parents=True, exist_ok=True)
     selected, _, _ = _select(rows)
-    palettes = ("Blues", "Oranges", "Greens")
+    controllers = ("mpc",) if mpc_only else CONTROLLERS
+    palettes = ("Greens",) if mpc_only else ("Blues", "Oranges", "Greens")
     levels = (0.48, 0.68, 0.9)
     reference_colors = ("#aaaaaa", "#666666", "#111111")
     materials = ("wood", "steel", "rubber", "ice")
@@ -376,7 +378,7 @@ def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False
             start_labelled = goal_labelled = False
             for seed in (1, 2, 3):
                 reference = None
-                for controller, palette in zip(CONTROLLERS, palettes):
+                for controller, palette in zip(controllers, palettes):
                     candidates = [r for r in selected if r["variant"] == variant
                                   and r["traj_class"] == family and r["seed"] == seed
                                   and r["controller"] == controller]
@@ -421,8 +423,8 @@ def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False
             notes = []
             for seed in (1, 2, 3):
                 errors = [(c, reason) for s, c, reason in missing if s == seed]
-                if len(errors) == 3 and len({reason for _, reason in errors}) == 1:
-                    notes.append(f"Seed {seed}: {errors[0][1]} (PID, LQR, MPC)")
+                if len(errors) == len(controllers) and len({reason for _, reason in errors}) == 1:
+                    notes.append(f"Seed {seed}: {errors[0][1]} ({', '.join(c.upper() for c in controllers)})")
                 else:
                     notes.extend(f"Seed {seed}, {c}: {reason}" for c, reason in errors)
             if notes:
@@ -431,14 +433,15 @@ def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False
                         bbox=dict(facecolor="white", alpha=0.9, edgecolor="#dddddd"))
         handles = [Line2D([0], [0], color=plt.get_cmap(palette)(levels[seed - 1]),
                           linewidth=2.5, label=f"{controller.upper()} — seed {seed}")
-                   for controller, palette in zip(CONTROLLERS, palettes) for seed in (1, 2, 3)]
+                   for controller, palette in zip(controllers, palettes) for seed in (1, 2, 3)]
         handles.extend(Line2D([0], [0], color=reference_colors[seed - 1], linestyle="--",
                               linewidth=2, label=f"Reference — seed {seed}") for seed in (1, 2, 3))
         fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.035 if by_size else 0.065),
-                   ncol=4, fontsize=10, frameon=False)
+               ncol=2 if mpc_only else 4, fontsize=10, frameon=False)
         title = f"{group.capitalize()} cubes — {centimetres} cm — all materials" if by_size else f"{group.capitalize()} — standard 3-cm cube"
+        controller_label = "MPC only" if mpc_only else "PID, LQR, MPC"
         fig.suptitle(f"{title}\n"
-                     "PID, LQR, MPC with EKF | light to dark = seeds 1 to 3", fontsize=16)
+                 f"{controller_label} with EKF | light to dark = seeds 1 to 3", fontsize=16)
         fig.text(0.5, 0.015 if by_size else 0.025,
                  "Dashed = reference; solid = actual; circles = reference starts; stars = goals; x = detected fall. "
                  "All available outcomes shown; no averaging or seed replacement.",
@@ -448,6 +451,8 @@ def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False
         try:
             for extension in ("png", "pdf"):
                 stem = f"trajectories_size_{group}" if by_size else f"trajectories_{group}"
+                if mpc_only:
+                    stem += "_mpc"
                 fig.savefig(directory / f"{stem}.{extension}", dpi=200)
         finally:
             plt.close(fig)
@@ -486,3 +491,4 @@ def generate_report(root: Path, rows: list[dict]) -> None:
         _examples(directory, root, selected, notice)
         material_trajectories(root, selected)
         material_trajectories(root, selected, by_size=True)
+        material_trajectories(root, selected, by_size=True, mpc_only=True)
