@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-os.environ.setdefault("MUJOCO_GL", "egl")
+os.environ.setdefault("MUJOCO_GL", "glfw" if os.name == "nt" else "egl")
 
 import numpy as np
 
