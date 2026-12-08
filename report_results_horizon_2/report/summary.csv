@@ -1,0 +1,10 @@
+traj_class,controller,planned_seeds,observed_seeds,expected_trials,recorded_trials,missing_trials,ok_trials,error_trials,task_success_count,task_success_denominator,task_success_rate,fell_off_table_count,fall_unknown_count,success_unknown_count,position_deviation_mean_mm_mean,position_deviation_mean_mm_n,goal_error_mm_mean,goal_error_mm_n,controller_time_median_ms_mean,controller_time_median_ms_n,controller_time_p95_ms_mean,controller_time_p95_ms_n
+base,pid,1,1,12,1,11,1,0,0,1,0.0,0,0,0,15.028218102297936,1,20.404683073431812,1,0.17440000010537915,1,0.26264999905833974,1
+base,lqr,1,1,12,1,11,1,0,1,1,1.0,0,0,0,6.8511241599446375,1,8.789812481615977,1,0.7079999995767139,1,0.7873499998822808,1
+base,mpc,1,1,12,1,11,1,0,0,1,0.0,0,0,0,11.51115596055989,1,16.432408553017318,1,4.640300001483411,1,9.502800001428113,1
+bezier,pid,"1,2,3",,36,0,36,0,0,0,0,,0,0,0,,0,,0,,0,,0
+bezier,lqr,"1,2,3",,36,0,36,0,0,0,0,,0,0,0,,0,,0,,0,,0
+bezier,mpc,"1,2,3",,36,0,36,0,0,0,0,,0,0,0,,0,,0,,0,,0
+line,pid,"1,2,3",,36,0,36,0,0,0,0,,0,0,0,,0,,0,,0,,0
+line,lqr,"1,2,3",,36,0,36,0,0,0,0,,0,0,0,,0,,0,,0,,0
+line,mpc,"1,2,3",,36,0,36,0,0,0,0,,0,0,0,,0,,0,,0,,0

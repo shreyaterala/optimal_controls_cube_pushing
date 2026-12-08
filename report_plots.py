@@ -38,7 +38,7 @@ METRICS = (
 )
 TRIAL_FIELDS = (
     "traj_class", "controller", "seed", "variant", "status", "mass_true_kg",
-    *METRICS, "task_success", "fell_off_table", "rollout_path",
+    *METRICS, "horizon_steps", "task_success", "fell_off_table", "rollout_path",
 )
 ALIAS_NOTE = "Base = Bezier seed 1 alias; shown separately, never pooled or counted as independent evidence."
 
@@ -362,6 +362,8 @@ def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False
     palettes = ("Greens",) if mpc_only else ("Blues", "Oranges", "Greens")
     levels = (0.48, 0.68, 0.9)
     reference_colors = ("#aaaaaa", "#666666", "#111111")
+    horizons = sorted({int(h) for row in selected if (h := _number(row.get("horizon_steps"))) is not None})
+    horizon_label = f"MPC/LQR horizon = {', '.join(map(str, horizons))} steps; PID has no prediction horizon"
     materials = ("wood", "steel", "rubber", "ice")
     groups = (("small", "_small", "2"), ("standard", "", "3"), ("large", "_large", "4")) if by_size else [
         (material, "", "3") for material in materials]
@@ -441,7 +443,7 @@ def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False
         title = f"{group.capitalize()} cubes — {centimetres} cm — all materials" if by_size else f"{group.capitalize()} — standard 3-cm cube"
         controller_label = "MPC only" if mpc_only else "PID, LQR, MPC"
         fig.suptitle(f"{title}\n"
-                 f"{controller_label} with EKF | light to dark = seeds 1 to 3", fontsize=16)
+                     f"{controller_label} with EKF | light to dark = seeds 1 to 3\n{horizon_label}", fontsize=16)
         fig.text(0.5, 0.015 if by_size else 0.025,
                  "Dashed = reference; solid = actual; circles = reference starts; stars = goals; x = detected fall. "
                  "All available outcomes shown; no averaging or seed replacement.",
@@ -479,6 +481,9 @@ def generate_report(root: Path, rows: list[dict]) -> None:
         for family in FAMILIES)
     incomplete = len(selected) != 252
     notice = ("INCOMPLETE COVERAGE: " if incomplete else "Complete planned coverage: ") + coverage
+    horizons = sorted({int(h) for row in selected if (h := _number(row.get("horizon_steps"))) is not None})
+    if horizons:
+        notice += f" | MPC/LQR prediction horizon: {', '.join(map(str, horizons))} steps; PID has no prediction horizon"
     if duplicates or excluded:
         notice += f" | aggregate exclusions: {duplicates} duplicates, {excluded} off-plan/invalid rows"
     fields = list(TRIAL_FIELDS)

@@ -1,6 +1,6 @@
 # Simple plan: rerun results for the report
 
-Executed on 2026-12-07: all **252 attempts** are recorded, with **216 executed rollouts** and **36 Bezier seed-2 trajectory-generation failures**. Final combined report figures and CSVs have been generated. Fresh outputs are saved under `report_results/`; existing results remain unchanged. See `report_results/REPORT_NOTES.md` for the verified results table, limitations, and a suggested report caption.
+The original horizon-20 report is preserved under `report_results/`. The second batch under `report_results_horizon_2_full/` has completed all **252 attempts**: prediction horizon **N=2 control steps** for MPC and LQR; PID has no prediction horizon and is unchanged. The three-controller steel/base seed-1 smoke test passed. All grouped evaluation plots, combined report figures, material figures, and MPC-only size figures were regenerated and verified. See `report_results_horizon_2_full/REPORT_NOTES.md` for the updated results table; do not combine horizon-20 and horizon-2 results.
 
 ## Execution and outputs
 

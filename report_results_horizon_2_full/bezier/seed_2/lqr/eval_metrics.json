@@ -1,0 +1,143 @@
+{
+  "controller": "lqr",
+  "seed": 2,
+  "traj_class": "bezier",
+  "settings": {
+    "estimate": true,
+    "init_mass": 0.05,
+    "init_friction": 0.2,
+    "record": false,
+    "video_path": null,
+    "explore_end": 0.45,
+    "explore_amp": 0.5,
+    "explore_cycles": 2.0,
+    "stop_on_converge": false,
+    "pos_noise": 0.003,
+    "force_noise": 0.15,
+    "use_ekf": true,
+    "horizon_steps": 2
+  },
+  "variants": [
+    {
+      "variant": "steel",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_steel_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "wood_small",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_wood_small_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "wood",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_wood_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "wood_large",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_wood_large_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "steel_small",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_steel_small_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "steel_large",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_steel_large_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "rubber_small",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_rubber_small_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "rubber",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_rubber_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "rubber_large",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_rubber_large_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "ice_small",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_ice_small_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "ice",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_ice_lqr",
+      "horizon_steps": 2
+    },
+    {
+      "variant": "ice_large",
+      "seed": 2,
+      "status": "error",
+      "error": "No reachable trajectory from any face of the cube.",
+      "traj_class": "bezier",
+      "controller": "lqr",
+      "trial_id": "bezier_seed2_ice_large_lqr",
+      "horizon_steps": 2
+    }
+  ],
+  "param_sweep": null
+}

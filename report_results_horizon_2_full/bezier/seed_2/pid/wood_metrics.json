@@ -1,0 +1,10 @@
+{
+  "variant": "wood",
+  "seed": 2,
+  "status": "error",
+  "error": "No reachable trajectory from any face of the cube.",
+  "traj_class": "bezier",
+  "controller": "pid",
+  "trial_id": "bezier_seed2_wood_pid",
+  "horizon_steps": null
+}

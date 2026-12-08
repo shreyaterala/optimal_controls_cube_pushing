@@ -680,6 +680,7 @@ def _run_single_trial(
     pos_noise: float = 0.003,
     force_noise: float = 0.15,
     use_ekf: bool = True,
+    horizon_steps: int = 20,
 ) -> tuple[dict, dict | None]:
     """Run one rollout, save optional video, and return (summary_entry, rollout_or_none)."""
     try:
@@ -701,6 +702,7 @@ def _run_single_trial(
             pos_noise=pos_noise,
             force_noise=force_noise,
             use_ekf=use_ekf,
+            horizon_steps=horizon_steps,
         )
     except Exception as exc:
         print(f"  FAILED: {exc}")
@@ -779,6 +781,7 @@ def evaluate(
     pos_noise: float = 0.003,
     force_noise: float = 0.15,
     use_ekf: bool = True,
+    horizon_steps: int = 20,
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     video_dir = out_dir / "videos"
@@ -812,6 +815,7 @@ def evaluate(
             pos_noise=pos_noise,
             force_noise=force_noise,
             use_ekf=use_ekf,
+            horizon_steps=horizon_steps,
         )
         results.append(entry)
         if rollout is None:
@@ -873,6 +877,7 @@ def evaluate(
                     pos_noise=pos_noise,
                     force_noise=force_noise,
                     use_ekf=use_ekf,
+                    horizon_steps=horizon_steps,
                 )
                 entry["init_mass_kg"] = float(m0)
                 entry["init_friction"] = float(mu0)
@@ -922,6 +927,7 @@ def evaluate(
             "force_noise_N": force_noise,
             "use_ekf": use_ekf,
         },
+        "horizon_steps": horizon_steps,
         "variants": results,
         "param_sweep": {
             "variant": sweep_variant,
@@ -963,6 +969,7 @@ if __name__ == "__main__":
     parser.add_argument("--pos-noise", type=float, default=0.003, help="Gaussian std dev [m] for ArUco/webcam XY position noise")
     parser.add_argument("--force-noise", type=float, default=0.15, help="Gaussian std dev [N] for force noise from SO-101 STS3215 torque error")
     parser.add_argument("--no-ekf", action="store_true", help="disable CubeEKF observer")
+    parser.add_argument("--horizon-steps", type=int, default=20, help="prediction horizon for MPC/LQR; unused by PID")
     parser.add_argument("--out", type=Path, default=Path("eval_results"))
     parser.add_argument("--no-video", action="store_true", help="skip saving rollout videos")
     args = parser.parse_args()
@@ -990,4 +997,5 @@ if __name__ == "__main__":
         pos_noise=args.pos_noise,
         force_noise=args.force_noise,
         use_ekf=not args.no_ekf,
+        horizon_steps=args.horizon_steps,
     )

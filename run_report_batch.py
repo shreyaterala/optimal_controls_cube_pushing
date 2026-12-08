@@ -36,7 +36,8 @@ HERE = Path(__file__).resolve().parent
 SETTINGS = dict(estimate=True, init_mass=0.05, init_friction=0.2,
                 record=False, video_path=None, explore_end=0.45,
                 explore_amp=0.5, explore_cycles=2.0, stop_on_converge=False,
-                pos_noise=0.003, force_noise=0.15, use_ekf=True)
+                pos_noise=0.003, force_noise=0.15, use_ekf=True,
+                horizon_steps=2)
 
 
 def write_json(path, value):
@@ -99,7 +100,7 @@ def existing_outputs(root, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=HERE / "report_results")
+    parser.add_argument("--out", type=Path, default=HERE / "report_results_horizon_2_full")
     parser.add_argument("--limit", type=int, help="Run only the first N trials for a smoke test")
     parser.add_argument("--plots-only", action="store_true")
     args = parser.parse_args()
@@ -136,6 +137,7 @@ def main():
             entry, rollout = _run_single_trial(variant=spec["variant"], seed=spec["seed"],
                          traj_class=spec["traj_class"], policy=spec["controller"], **SETTINGS)
             entry.update(spec)
+            entry["horizon_steps"] = SETTINGS["horizon_steps"] if spec["controller"] in ("lqr", "mpc") else None
             folder = root / spec["traj_class"] / f"seed_{spec['seed']}" / spec["controller"]
             folder.mkdir(parents=True, exist_ok=True)
             if rollout is not None:

@@ -190,6 +190,7 @@ def main(
     converge_tol=0.02,        # relative change tolerance for parameter convergence
     converge_patience=10,     # consecutive steps within converge_tol before stopping exploration
     policy="mpc",             # high-level controller: "mpc" (NMPC), "lqr" (5-state LTV-LQR), or "pid"
+    horizon_steps=20,          # prediction horizon in control steps for MPC/LQR; unused by PID
     pos_noise=0.003,          # std dev [m] of Gaussian ArUco/webcam XY position noise (~3 mm at 640x480, 0.45 m)
     force_noise=0.15,         # std dev [N] of Gaussian force noise from SO-101 STS3215 torque error (~0.04 Nm / 0.27 m)
     use_ekf=True,             # run CubeEKF observer on noisy position/force measurements
@@ -237,9 +238,9 @@ def main(
     offset = approach_cube(world, controller, sensor, generator, direction, frames if record else None, camera)
 
     if policy == "mpc":
-        mpc = BASE_policy(model, trajectory, mass=mass, friction=friction)
+        mpc = BASE_policy(model, trajectory, mass=mass, friction=friction, N=horizon_steps)
     elif policy == "lqr":
-        mpc = LQR_policy(model, trajectory, mass=mass, friction=friction)
+        mpc = LQR_policy(model, trajectory, mass=mass, friction=friction, N=horizon_steps)
     elif policy == "pid":
         mpc = PID_policy(model, trajectory, mass=mass, friction=friction)
     else:
@@ -381,6 +382,7 @@ def main(
     rollout["trajectory_vel"] = trajectory.vel
     rollout["cube_pos0"] = cube_pos0
     rollout["control_dt"] = control_dt
+    rollout["controller_horizon_steps"] = int(mpc.N) if hasattr(mpc, "N") else -1
     rollout["cube"] = cube
     rollout["mass_true"] = CUBE_VARIANTS[cube]["mass"]
     rollout["friction_true"] = CUBE_VARIANTS[cube]["friction"][0]
@@ -418,6 +420,7 @@ if __name__ == "__main__":
     parser.add_argument("--estimate", action="store_true", help="estimate mass and friction online")
     parser.add_argument("--traj", default="bezier", choices=("base", "bezier", "line"))
     parser.add_argument("--controller", default="mpc", choices=("mpc", "lqr", "pid"), help="high-level controller")
+    parser.add_argument("--horizon-steps", type=int, default=20, help="prediction horizon for MPC/LQR (PID has no horizon)")
     parser.add_argument("--explore-end", type=float, default=0.45, help="end of fixed exploration window in [0, 1]")
     parser.add_argument("--explore-amp", type=float, default=0.5, help="speed modulation amplitude (< 1.0)")
     parser.add_argument("--explore-cycles", type=float, default=2.0, help="accel/decel cycles during exploration")
@@ -439,6 +442,7 @@ if __name__ == "__main__":
                                stop_on_converge=not args.no_stop_on_converge,
                                converge_tol=args.converge_tol,
                                policy=args.controller,
+                               horizon_steps=args.horizon_steps,
                                pos_noise=args.pos_noise,
                                force_noise=args.force_noise,
                                use_ekf=not args.no_ekf)
