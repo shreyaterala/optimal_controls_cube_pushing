@@ -28,7 +28,9 @@ All 36 Bezier seed-2 attempts failed before controller execution with `No reacha
 
 - `report/report_comparison.png` and PDF: controller comparison; horizon 2 is noted in the figure.
 - `report/cube_variant_heatmap.png` and PDF.
-- `report/example_trajectories.png` and PDF.
+- `report/example_trajectories.png` and PDF: the original six-panel seed-by-seed view.
+- `report/example_trajectories_bezier.png` and PDF; `report/example_trajectories_line.png` and PDF: one XY axes per trajectory family, overlaying standard-steel seeds 1-3 and all available PID/LQR/MPC rollouts. Controller hue and seed shade distinguish paths; Bezier seed-2 generation failure is annotated.
+- `report/example_trajectories_line_bezier.png` and PDF: Bezier and line panels side by side, with the same standard-steel seed and controller overlays.
 - `report/trajectories_size_small.png`, `trajectories_size_standard.png`, `trajectories_size_large.png` and matching PDFs.
 - MPC-only size figures: the same three stems ending `_mpc`, in PNG and PDF.
 - `report/trials.csv`: all 252 attempts. `report/summary.csv`: nine grouped summaries.

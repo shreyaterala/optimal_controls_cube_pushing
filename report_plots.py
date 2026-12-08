@@ -345,6 +345,158 @@ def _examples(directory: Path, root: Path, rows: list[dict], notice: str) -> Non
     _save(fig, directory, "example_trajectories", notice)
 
 
+def combined_seed_examples(root: Path, rows: list[dict]) -> None:
+    """Write one standard-steel XY overlay per path family across seeds/controllers."""
+    from matplotlib.lines import Line2D
+
+    root = Path(root).resolve()
+    directory = root / "report"
+    directory.mkdir(parents=True, exist_ok=True)
+    selected, _, _ = _select(rows)
+    palettes = ("Blues", "Oranges", "Greens")
+    levels = (0.48, 0.68, 0.9)
+    reference_colors = ("#999999", "#666666", "#222222")
+    for family in ("bezier", "line"):
+        fig, ax = plt.subplots(figsize=(11, 8))
+        references: dict[int, np.ndarray] = {}
+        missing: list[str] = []
+        for seed in (1, 2, 3):
+            for controller, palette in zip(CONTROLLERS, palettes):
+                candidates = [r for r in selected if r["traj_class"] == family
+                              and r["controller"] == controller and r["seed"] == seed
+                              and r["variant"] == "steel"]
+                row = candidates[0] if candidates else None
+                if row is None or not _ok(row):
+                    reason = str(row.get("error", "execution error")) if row else "trial absent"
+                    reason = "path generation failed" if "trajectory" in reason.lower() else reason
+                    missing.append(f"Seed {seed}, {controller.upper()}: {reason}")
+                    continue
+                try:
+                    reference, actual = _load_xy(root, row)
+                    if not np.isfinite(reference).all() or not np.isfinite(actual).all():
+                        raise ValueError("nonfinite coordinates")
+                except (OSError, ValueError, KeyError, TypeError, EOFError, BadZipFile) as exc:
+                    missing.append(f"Seed {seed}, {controller.upper()}: {exc}")
+                    continue
+
+                if seed not in references:
+                    references[seed] = reference
+                    ax.plot(reference[:, 0], reference[:, 1], linestyle="--",
+                            color=reference_colors[seed - 1], linewidth=1.8,
+                            label=f"Reference, seed {seed}", zorder=2)
+                elif (references[seed].shape != reference.shape
+                      or not np.allclose(references[seed], reference, rtol=0, atol=1e-10)):
+                    missing.append(f"Seed {seed}, {controller.upper()}: reference differs")
+                    ax.plot(reference[:, 0], reference[:, 1], ":", color="#cc3333", linewidth=1.2)
+
+                color = plt.get_cmap(palette)(levels[seed - 1])
+                ax.plot(actual[:, 0], actual[:, 1], color=color, linewidth=1.9,
+                        label=f"{controller.upper()}, seed {seed}", zorder=3)
+                if _boolean(row.get("fell_off_table")) is True:
+                    ax.scatter(*actual[-1], marker="x", color=color, s=55, zorder=5)
+
+        ax.set_title(f"{family.capitalize()} trajectories | standard steel (3 cm)\n"
+                     "PID, LQR, and MPC with EKF; lighter to darker = seeds 1 to 3")
+        ax.set_xlabel("x [m]")
+        ax.set_ylabel("y [m]")
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.margins(0.1)
+        ax.grid(alpha=0.25)
+        if missing:
+            ax.text(0.02, 0.98, "\n".join(missing), transform=ax.transAxes,
+                    va="top", fontsize=9, color="#9b2626",
+                    bbox=dict(facecolor="white", alpha=0.92, edgecolor="#dddddd"))
+        handles, labels = ax.get_legend_handles_labels()
+        ax.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.1),
+                  ncol=4, fontsize=9, frameon=False)
+        fig.tight_layout(rect=(0.02, 0.13, 0.98, 0.97))
+        for extension in ("png", "pdf"):
+            fig.savefig(directory / f"example_trajectories_{family}.{extension}",
+                        dpi=200, bbox_inches="tight")
+        plt.close(fig)
+
+
+def combined_seed_families(root: Path, rows: list[dict]) -> None:
+    """Place the Bezier and line seed overlays side by side in one report figure."""
+    from matplotlib.lines import Line2D
+
+    root = Path(root).resolve()
+    directory = root / "report"
+    directory.mkdir(parents=True, exist_ok=True)
+    selected, _, _ = _select(rows)
+    palettes = ("Blues", "Oranges", "Greens")
+    levels = (0.48, 0.68, 0.9)
+    reference_colors = ("#999999", "#666666", "#222222")
+    fig, axes = plt.subplots(1, 2, figsize=(18, 8))
+    legend_handles = []
+
+    for ax, family in zip(axes, ("bezier", "line")):
+        references: dict[int, np.ndarray] = {}
+        missing: list[str] = []
+        for seed in (1, 2, 3):
+            for controller, palette in zip(CONTROLLERS, palettes):
+                candidates = [r for r in selected if r["traj_class"] == family
+                              and r["controller"] == controller and r["seed"] == seed
+                              and r["variant"] == "steel"]
+                row = candidates[0] if candidates else None
+                if row is None or not _ok(row):
+                    reason = str(row.get("error", "execution error")) if row else "trial absent"
+                    reason = "path generation failed" if "trajectory" in reason.lower() else reason
+                    missing.append(f"Seed {seed}, {controller.upper()}: {reason}")
+                    continue
+                try:
+                    reference, actual = _load_xy(root, row)
+                    if not np.isfinite(reference).all() or not np.isfinite(actual).all():
+                        raise ValueError("nonfinite coordinates")
+                except (OSError, ValueError, KeyError, TypeError, EOFError, BadZipFile) as exc:
+                    missing.append(f"Seed {seed}, {controller.upper()}: {exc}")
+                    continue
+
+                if seed not in references:
+                    references[seed] = reference
+                    ref_line, = ax.plot(reference[:, 0], reference[:, 1], linestyle="--",
+                                        color=reference_colors[seed - 1], linewidth=1.8,
+                                        label=f"Reference, seed {seed}", zorder=2)
+                    if ax is axes[1]:
+                        legend_handles.append(ref_line)
+                elif (references[seed].shape != reference.shape
+                      or not np.allclose(references[seed], reference, rtol=0, atol=1e-10)):
+                    missing.append(f"Seed {seed}, {controller.upper()}: reference differs")
+                    ax.plot(reference[:, 0], reference[:, 1], ":", color="#cc3333", linewidth=1.2)
+
+                color = plt.get_cmap(palette)(levels[seed - 1])
+                actual_line, = ax.plot(actual[:, 0], actual[:, 1], color=color, linewidth=1.9,
+                                       label=f"{controller.upper()}, seed {seed}", zorder=3)
+                if ax is axes[1]:
+                    legend_handles.append(actual_line)
+                if _boolean(row.get("fell_off_table")) is True:
+                    ax.scatter(*actual[-1], marker="x", color=color, s=55, zorder=5)
+
+        ax.set_title(family.capitalize())
+        ax.set_xlabel("x [m]")
+        ax.set_ylabel("y [m]")
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.margins(0.1)
+        ax.grid(alpha=0.25)
+        if missing:
+            ax.text(0.02, 0.98, "\n".join(missing), transform=ax.transAxes,
+                    va="top", fontsize=9, color="#9b2626",
+                    bbox=dict(facecolor="white", alpha=0.92, edgecolor="#dddddd"))
+
+    fig.suptitle("Standard-steel cube trajectories (3 cm)", y=0.98, fontsize=18)
+    fig.text(0.5, 0.92, "PID, LQR, and MPC with EKF | lighter to darker shades indicate seeds 1 to 3",
+             ha="center", fontsize=12)
+    fig.legend(handles=legend_handles, loc="lower center", bbox_to_anchor=(0.5, 0.035),
+               ncol=4, fontsize=12, frameon=False)
+    fig.subplots_adjust(left=0.06, right=0.98, bottom=0.22, top=0.86, wspace=0.16)
+    try:
+        for extension in ("png", "pdf"):
+            fig.savefig(directory / f"example_trajectories_line_bezier.{extension}",
+                        dpi=200, bbox_inches="tight")
+    finally:
+        plt.close(fig)
+
+
 def material_trajectories(root: Path, rows: list[dict], *, by_size: bool = False,
                           mpc_only: bool = False) -> None:
     """Overlay seeds per material, or group all materials into one figure per size.
@@ -494,6 +646,7 @@ def generate_report(root: Path, rows: list[dict]) -> None:
         _comparison(directory, selected, summary, notice)
         _heatmap(directory, selected, notice)
         _examples(directory, root, selected, notice)
+        combined_seed_families(root, selected)
         material_trajectories(root, selected)
         material_trajectories(root, selected, by_size=True)
         material_trajectories(root, selected, by_size=True, mpc_only=True)
