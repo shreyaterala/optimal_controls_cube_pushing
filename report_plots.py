@@ -454,21 +454,17 @@ def combined_seed_families(root: Path, rows: list[dict]) -> None:
 
                 if seed not in references:
                     references[seed] = reference
-                    ref_line, = ax.plot(reference[:, 0], reference[:, 1], linestyle="--",
-                                        color=reference_colors[seed - 1], linewidth=1.8,
-                                        label=f"Reference, seed {seed}", zorder=2)
-                    if ax is axes[1]:
-                        legend_handles.append(ref_line)
+                    ax.plot(reference[:, 0], reference[:, 1], linestyle="--",
+                            color=reference_colors[seed - 1], linewidth=1.8,
+                            label=f"Reference, seed {seed}", zorder=2)
                 elif (references[seed].shape != reference.shape
                       or not np.allclose(references[seed], reference, rtol=0, atol=1e-10)):
                     missing.append(f"Seed {seed}, {controller.upper()}: reference differs")
                     ax.plot(reference[:, 0], reference[:, 1], ":", color="#cc3333", linewidth=1.2)
 
                 color = plt.get_cmap(palette)(levels[seed - 1])
-                actual_line, = ax.plot(actual[:, 0], actual[:, 1], color=color, linewidth=1.9,
-                                       label=f"{controller.upper()}, seed {seed}", zorder=3)
-                if ax is axes[1]:
-                    legend_handles.append(actual_line)
+                ax.plot(actual[:, 0], actual[:, 1], color=color, linewidth=1.9,
+                    label=f"{controller.upper()}, seed {seed}", zorder=3)
                 if _boolean(row.get("fell_off_table")) is True:
                     ax.scatter(*actual[-1], marker="x", color=color, s=55, zorder=5)
 
@@ -486,6 +482,17 @@ def combined_seed_families(root: Path, rows: list[dict]) -> None:
     fig.suptitle("Standard-steel cube trajectories (3 cm)", y=0.98, fontsize=18)
     fig.text(0.5, 0.92, "PID, LQR, and MPC with EKF | lighter to darker shades indicate seeds 1 to 3",
              ha="center", fontsize=12)
+    legend_handles = [
+        Line2D([0], [0], color=plt.get_cmap(palette)(levels[seed - 1]), linewidth=2.2,
+               label=f"{controller.upper()}, seed {seed}")
+        for controller, palette in zip(CONTROLLERS, palettes)
+        for seed in (1, 2, 3)
+    ]
+    legend_handles.extend(
+        Line2D([0], [0], color=reference_colors[seed - 1], linestyle="--", linewidth=1.8,
+               label=f"Reference, seed {seed}")
+        for seed in (1, 2, 3)
+    )
     fig.legend(handles=legend_handles, loc="lower center", bbox_to_anchor=(0.5, 0.035),
                ncol=4, fontsize=12, frameon=False)
     fig.subplots_adjust(left=0.06, right=0.98, bottom=0.22, top=0.86, wspace=0.16)
