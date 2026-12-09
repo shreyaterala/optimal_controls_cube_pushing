@@ -5,5 +5,6 @@
   "error": "No reachable trajectory from any face of the cube.",
   "traj_class": "bezier",
   "controller": "pid",
-  "trial_id": "bezier_seed2_steel_small_pid"
+  "trial_id": "bezier_seed2_steel_small_pid",
+  "horizon_steps": null
 }

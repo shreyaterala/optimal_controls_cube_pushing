@@ -5,5 +5,6 @@
   "error": "No reachable trajectory from any face of the cube.",
   "traj_class": "bezier",
   "controller": "mpc",
-  "trial_id": "bezier_seed2_wood_small_mpc"
+  "trial_id": "bezier_seed2_wood_small_mpc",
+  "horizon_steps": 2
 }

@@ -11,6 +11,7 @@ MUJOCO_LOG.TXT
 __pycache__/main.cpython-310.pyc
 __pycache__/setup.cpython-310.pyc
 __pycache__/testing.cpython-310.pyc
+__pycache__/force_controller.cpython-310.pyc
 high_level/__pycache__/__init__.cpython-310.pyc
 high_level/__pycache__/estimator.cpython-310.pyc
 high_level/__pycache__/loss.cpython-310.pyc

@@ -78,26 +78,26 @@ python3 evaluate_variants.py --controller pid --no-estimate --no-sweep --out eva
 
 Outputs saved to `--out`: `eval_metrics.json`, rollout videos (`videos/*.mp4`), and plots (`path_deviation.png`, `parameter_deviation.png`, `mass_friction_over_time.png`, `mass_and_friction_estimates_over_time.png`, `trajectory_top_view.png`, `param_sweep_<variant>.png`).
 
-## Benchmark Results (Table-Edge Corridor, Noise + EKF)
+## Main Report Results (`report_results/`, Horizon $N=2$)
 
-Evaluated across `wood`, `steel`, `rubber`, and `ice` (`seed=0`, `--pos-noise 0.003`, `--force-noise 0.15`, `CubeEKF` enabled; `mpc` and `lqr` initialized from wrong guesses `m0=0.05 kg, mu0=0.2`):
+The full **252-attempt benchmark matrix** (`run_report_batch.py`) is stored in `report_results/` (earlier runs and exploratory sweeps are archived under `archived_results/`). Both NMPC and LTV-LQR used a prediction horizon of $N = 2$ steps, while PID is non-predictive. All trials used `CubeEKF`, online mass/friction estimation initialized at `(0.05 kg, 0.2)`, fixed `5%–45%` exploration modulation (`stop_on_converge=False`), and realistic sensor noise (`pos_noise=3 mm`, `force_noise=0.15 N`).
 
-| Controller | Variant | Mean Path Err | Goal Err | Mean Ori Err | Fell Off? | Median Solve |
+Of the 252 requested attempts, **216 rollouts executed** and **36 failed trajectory generation** (all from Bézier seed 2 due to curvature/corridor reachability checks before controller execution). Task success requires final goal error $\le 10\text{ mm}$ with no fall (`cube z >= -0.01 m`).
+
+| Trajectory | Controller | Executed / Requested | Successes / Executed | Mean Path Err [mm] | Mean Goal Err [mm] | Falls |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **NMPC** (`mpc`) | `wood` | **1.5 mm** | 16.3 mm | 5.8° | No | 8.0 ms |
-| | `steel` | **1.6 mm** | 10.5 mm | 12.3° | No | 11.3 ms |
-| | `rubber` | 6.5 mm | 63.2 mm | 3.1° | No | 9.2 ms |
-| | `ice` | **4.9 mm** | **8.3 mm** | 14.3° | No | 17.4 ms |
-| **LTV-LQR** (`lqr`) | `wood` | 44.2 mm | 151.7 mm | 22.3° | **Yes** | 2.0 ms |
-| | `steel` | 3.4 mm | 12.5 mm | 3.3° | No | 2.0 ms |
-| | `rubber` | **2.6 mm** | **9.1 mm** | 0.8° | No | 1.9 ms |
-| | `ice` | 10.9 mm | 22.9 mm | 13.0° | No | 2.3 ms |
-| **PID** (`pid`) | `wood` | 2.3 mm | **4.7 mm** | 6.9° | No | 0.1 ms |
-| | `steel` | 2.7 mm | **4.5 mm** | 7.3° | No | 0.1 ms |
-| | `rubber` | 4.8 mm | 84.0 mm | 3.8° | No | 0.1 ms |
-| | `ice` | 31.0 mm | 92.1 mm | 10.4° | No | 0.1 ms |
+| **Base** (seed 1) | PID | 12 / 12 | 0 / 12 | 29.72 | 71.81 | 5 |
+| | LTV-LQR | 12 / 12 | 2 / 12 | **10.34** | **19.22** | **0** |
+| | NMPC | 12 / 12 | 2 / 12 | 16.11 | 49.94 | 3 |
+| **Bézier** (seeds 1–3) | PID | 24 / 36 | 4 / 24 | 24.21 | 59.74 | 6 |
+| | LTV-LQR | 24 / 36 | 3 / 24 | **8.83** | **30.49** | **0** |
+| | NMPC | 24 / 36 | **5 / 24** | 10.72 | 36.94 | 3 |
+| **Line** (seeds 1–3) | PID | 36 / 36 | 16 / 36 | 8.50 | 19.76 | 1 |
+| | LTV-LQR | 36 / 36 | 17 / 36 | 5.85 | 18.23 | 1 |
+| | NMPC | 36 / 36 | **18 / 36** | **4.73** | **15.66** | 1 |
 
 **Key Takeaways:**
-- **NMPC** achieved **0/4 fall-offs**, the lowest mean path error on `wood` (`1.5 mm`), `steel` (`1.6 mm`), and `ice` (`4.9 mm`), and **11× lower goal error on `ice`** than PID (`8.3 mm` vs. `92.1 mm`).
-- **PID** performed well on mid-range `wood`/`steel` but failed at the extremes—overshooting/drifting on low-friction `ice` (`31.0 mm` mean / `92.1 mm` goal error) and stalling short on high-friction `rubber` (`84.0 mm` goal error).
-- **LTV-LQR** ran ~5× faster than NMPC (`2 ms` vs. `8–17 ms`) and outperformed PID on `ice` and `rubber`, but dropped `wood` off the edge when `0.15 N` force noise pushed $\hat{\mu}$ high.
+- Both **NMPC** and **LTV-LQR** outperformed fixed-gain **PID** across every trajectory family in mean path error and goal error.
+- On **straight-line** trajectories, **NMPC** achieved the lowest path error (`4.73 mm`), lowest goal error (`15.66 mm`), and highest success count (`18/36`).
+- On **curved Bézier** and **Base** trajectories at horizon $N = 2$, **LTV-LQR** achieved the lowest average path/goal errors (`8.83 mm` / `30.49 mm`) with **0 falls**, while **NMPC** achieved the highest Bézier success count (`5/24`).
+- Full figures, CSV tables (`report/trials.csv`, `report/summary.csv`), and notes live in [`report_results/REPORT_NOTES.md`](report_results/REPORT_NOTES.md). Earlier horizon-20 and single-seed evaluation batches are preserved in `archived_results/`.

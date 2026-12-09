@@ -14,7 +14,8 @@
     "stop_on_converge": false,
     "pos_noise": 0.003,
     "force_noise": 0.15,
-    "use_ekf": true
+    "use_ekf": true,
+    "horizon_steps": 2
   },
   "variants": [
     {
@@ -24,7 +25,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_steel_mpc"
+      "trial_id": "bezier_seed2_steel_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "wood_small",
@@ -33,7 +35,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_wood_small_mpc"
+      "trial_id": "bezier_seed2_wood_small_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "wood",
@@ -42,7 +45,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_wood_mpc"
+      "trial_id": "bezier_seed2_wood_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "wood_large",
@@ -51,7 +55,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_wood_large_mpc"
+      "trial_id": "bezier_seed2_wood_large_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "steel_small",
@@ -60,7 +65,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_steel_small_mpc"
+      "trial_id": "bezier_seed2_steel_small_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "steel_large",
@@ -69,7 +75,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_steel_large_mpc"
+      "trial_id": "bezier_seed2_steel_large_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "rubber_small",
@@ -78,7 +85,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_rubber_small_mpc"
+      "trial_id": "bezier_seed2_rubber_small_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "rubber",
@@ -87,7 +95,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_rubber_mpc"
+      "trial_id": "bezier_seed2_rubber_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "rubber_large",
@@ -96,7 +105,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_rubber_large_mpc"
+      "trial_id": "bezier_seed2_rubber_large_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "ice_small",
@@ -105,7 +115,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_ice_small_mpc"
+      "trial_id": "bezier_seed2_ice_small_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "ice",
@@ -114,7 +125,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_ice_mpc"
+      "trial_id": "bezier_seed2_ice_mpc",
+      "horizon_steps": 2
     },
     {
       "variant": "ice_large",
@@ -123,7 +135,8 @@
       "error": "No reachable trajectory from any face of the cube.",
       "traj_class": "bezier",
       "controller": "mpc",
-      "trial_id": "bezier_seed2_ice_large_mpc"
+      "trial_id": "bezier_seed2_ice_large_mpc",
+      "horizon_steps": 2
     }
   ],
   "param_sweep": null

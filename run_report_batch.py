@@ -100,7 +100,7 @@ def existing_outputs(root, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=HERE / "report_results_horizon_2_full")
+    parser.add_argument("--out", type=Path, default=HERE / "report_results")
     parser.add_argument("--limit", type=int, help="Run only the first N trials for a smoke test")
     parser.add_argument("--plots-only", action="store_true")
     args = parser.parse_args()
